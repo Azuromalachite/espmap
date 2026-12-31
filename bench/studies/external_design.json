@@ -1,0 +1,14 @@
+{
+  "schema": "espmap.external-design/1",
+  "status": "design_only",
+  "strata": ["alcohol_phenol", "carbonyl", "amine_heterocycle", "halogenated", "flexible_multifunctional", "intramolecular_hbond", "ionic"],
+  "per_stratum": {"development": 24, "validation": 8, "prospective": 8},
+  "assignment": "One preassigned primary stratum per molecule, charged species always ionic. Resolve overlaps before importing outcomes. Keep all parent variants and scaffold groups in one split across all strata.",
+  "candidate_sources": [
+    {"name": "QMugs", "doi": "10.1038/s41597-022-01390-7", "purpose": "Independent density and conformer replay after basis-order, spin and coordinate checks"},
+    {"name": "SSIP experimental calibration", "id": "PMC10732136", "purpose": "Separate held-out donor and acceptor endpoint assessment, conditional on data rights and label coverage"}
+  ],
+  "eligibility": "Review license, provenance, identity, explicit stereochemistry and method compatibility before admission. No outcome access in prospective selection. Exclude development fixtures and prior pilots from prospective evaluation.",
+  "metrics": ["atom and site replay coverage with refusal reasons", "area-weighted ESP error at matched points", "site-rank agreement within molecule", "paired partition disagreement", "held-out donor and acceptor errors on compatible measured labels only"],
+  "analysis": "Lock input checksums, software, chemical grouping, comparators and exclusions before unlocking prospective labels. Report per-stratum denominators and missing sites. Aggregate within molecule before scaffold resampling. Keep ions separate."
+}
