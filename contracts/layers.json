@@ -118,7 +118,7 @@
       "forbidden_imports": []
     },
     "replay": {
-      "layer": 0,
+      "layer": 1,
       "forbidden_imports": [
         "pyscf",
         "rdkit",
@@ -128,7 +128,7 @@
       ]
     },
     "quadrature": {
-      "layer": 1,
+      "layer": 2,
       "forbidden_imports": [
         "pyscf",
         "rdkit",

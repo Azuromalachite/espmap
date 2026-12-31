@@ -1,11 +1,16 @@
 """Read-only development and installed-wheel checks. Cannot authorize a tag."""
 import argparse
+import ast
 import json
 from pathlib import Path
-import re
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+
+if __package__:
+    from .release_stage import TARGET, assignments, verify
+else:
+    from release_stage import TARGET, assignments, verify
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -16,16 +21,11 @@ def require(test, message):
 
 
 def preview():
-    facade = (ROOT/"esp_map.py").read_text(encoding="utf-8")
-    constants = (ROOT/"src/espmap/constants.py").read_text(encoding="utf-8")
-    citation = (ROOT/"CITATION.cff").read_text(encoding="utf-8")
-    versions = [re.search(r'^__version__ = "([^"]+)"', text, re.M)[1] for text in (facade, constants)]
-    versions.append(re.search(r"^version: (.+)$", citation, re.M)[1])
-    require(len(set(versions)) == 1, "version drift")
-    target = "0.3.2"
-    receipt = ROOT/"bench"/f"acceptance_v{target}.json"
-    return dict(development_version=versions[0], target=target, receipt_present=receipt.is_file(),
-                release_authorized=False, required_gate="bench/check_release.py v"+target)
+    version = ast.literal_eval(assignments(ROOT/"esp_map.py")["__version__"])
+    pin = verify(ROOT, version)
+    receipt = ROOT/"bench"/f"acceptance_v{TARGET}.json"
+    return dict(development_version=version, target=TARGET, receipt_present=receipt.is_file(),
+                notebook_pin=pin, release_authorized=False, required_gate="bench/check_release.py v"+TARGET)
 
 
 def installed(python, cli, version):
@@ -56,7 +56,34 @@ def installed(python, cli, version):
         archive = json.loads(run(cli, "uncertainty", "--archive", ROOT/"bench"))
         require(len(archive["pairs"]) == 88 and archive["decision"] == "legacy_only", "archive drift")
         run(cli, "compare", "--help")
-        return dict(version=version, site=result["site"], pairs=len(archive["pairs"]))
+        # Stamp temporary fixture copies with this installed build's identity.
+        # The measured numbers are unchanged and the copies never leave tmp.
+        probe = ("import esp_map, json; from espmap.records import code_identity; "
+                 "print(json.dumps(code_identity()))")
+        identity = json.loads(run(python, "-I", "-c", probe))
+        require(identity == dict(code="unknown", espmap_version=version,
+                                 installed_distribution_version=version), "wheel identity")
+        patched = []
+        for src in args[1:3]:
+            record = json.loads(src.read_text(encoding="utf-8"))
+            record["provenance"].update(identity)
+            file = Path(tmp)/src.name
+            file.write_text(json.dumps(record), encoding="utf-8")
+            patched.append(file)
+        for entry in ([cli], [python, "-I", "-m", "espmap"]):
+            trial = subprocess.run([*entry, "uncertainty", *patched, *args[3:]], env=env, cwd=tmp,
+                                   capture_output=True, text=True, encoding="utf-8")
+            if version == TARGET:
+                require(trial.returncode == 0, trial.stderr)
+                response = json.loads(trial.stdout)
+                require(response["protocol"]["build"] == "unknown" and
+                        response["protocol"]["version"] == version and
+                        response["components"] == result["components"], "installed replay drift")
+            else:
+                require(trial.returncode == 2 and "unidentified build" in trial.stderr,
+                        "development wheel must refuse unidentified inputs")
+        return dict(version=version, site=result["site"], pairs=len(archive["pairs"]),
+                    installed_identity="accepted" if version == TARGET else "refused")
 
 
 if __name__ == "__main__":

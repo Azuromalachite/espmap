@@ -128,3 +128,27 @@ def test_cli(tmp_path):
             u.uncertainty_main(bad)
         assert err.value.code == 2
     assert raw == out.read_bytes()
+
+
+def test_release_wheel_provenance():
+    from espmap.replay import records
+    r = u.read(RAW[0])
+    r["provenance"].update(code="unknown", espmap_version="0.3.1", installed_distribution_version="0.3.1")
+    blob = u.stable(r)
+    result = u.report([blob], "C1-H")
+    assert result["protocol"]["build"] == "unknown"
+    jsonschema.validate(result, SCHEMA)
+    with pytest.raises(ValueError):
+        records([blob])  # The independently pinned study reader remains strict.
+    for change in (dict(code="unknown-dirty"), dict(code="unknown "), dict(code="UNKNOWN"),
+                   dict(espmap_version="0.3.2.dev0", installed_distribution_version="0.3.2.dev0"),
+                   dict(espmap_version="9.0.0", installed_distribution_version="9.0.0"),
+                   dict(installed_distribution_version="0.3.0"), dict(measurement_contract="espmap.numeric/1")):
+        bad = u.read(blob)
+        bad["provenance"].update(change)
+        with pytest.raises(ValueError):
+            u.report([u.stable(bad)], "C1-H")
+    b = u.read(RAW[1])
+    b["provenance"].update(r["provenance"], code="v0.3.1")
+    with pytest.raises(ValueError):
+        u.report([blob, u.stable(b)], "C1-H")

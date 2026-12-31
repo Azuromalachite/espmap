@@ -270,7 +270,7 @@ def _run(case, tmp_path=None):
         try:
             em.plan_ensemble(**_plan_kwargs(r))
         except em.EnsembleRefused:
-            return
+            return "refused_before_compute"
     if "A" in r:
         _run_compare(case, tmp_path)
         return

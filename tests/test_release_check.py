@@ -4,6 +4,7 @@ paths that differ between the accepted commit and the tag, and lists every
 problem. Counterexamples first: each case is one way a tag could otherwise
 go out on evidence about other code."""
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -21,12 +22,7 @@ def _mod():
 
 
 def _acc(**kw):
-    a = dict(schema="espmap.acceptance/1", target_release="0.3.1",
-             acceptance_code="v0.3.0-12-g0123456789ab", declared_code_version="0.3.1",
-             member_compute_codes=["v0.3.0-12-g0123456789ab"], self_contained=True, all_pass=True,
-             suite=dict(code="v0.3.0-12-g0123456789ab", passed=1500, failed=0, errors=0,
-                        command="pytest --runslow", returncode=0),
-             cases={"E1": dict(verdict="PASS")})
+    a = json.loads((_P.parent/"acceptance_v0.3.1.json").read_text(encoding="utf-8"))
     a.update(kw)
     return a
 
@@ -72,8 +68,8 @@ def test_the_accepted_commit_is_read_from_its_describe():
 
 
 # --- the user's review of the v0.3.1 branch: a failed suite process --------------
-_SUITE_OK = dict(code="v0.3.0-12-g0123456789ab", passed=100, failed=0, errors=0,
-                 command="pytest --runslow")
+_SUITE_OK = _acc()["suite"].copy()
+_SUITE_OK.pop("returncode")
 
 
 def test_a_suite_whose_process_failed_does_not_license_a_tag():
@@ -104,3 +100,98 @@ def test_acceptance_with_a_failed_suite_exits_nonzero(tmp_path, monkeypatch):
     rc = acc.main(["--release", "0.3.1", "--work", str(tmp_path / "w"), "--only", "E1",
                    "--out", str(tmp_path / "a.json"), "--suite"])
     assert rc != 0
+
+
+def _modern():
+    """In-memory shape test only. No acceptance file is created."""
+    import shlex
+    acc = _acc(target_release="0.3.2", declared_code_version="0.3.2")
+    cmd = ["python", *_mod().SUITE]
+    manifest = json.loads((_P.parents[1]/"tests/data/ensemble/manifest.json").read_text(encoding="utf-8"))
+    required = sorted(row["id"] for row in manifest["cases"] if row["cost"] == "slow")
+    s = acc["suite"]
+    n = sum(s[k] for k in ("passed", "skipped", "xfailed", "xpassed"))
+    s.update(argv=cmd, command=shlex.join(cmd), audit=dict(
+        complete=True, collected=n, selected=n, finished=n, deselected=0, release_passed=required))
+    return acc
+
+
+def test_audited_shape():
+    assert not _problems(_modern(), "0.3.2")
+    assert _problems(_modern(), "0.3.2", ["bench/acceptance_v0.3.1.json"])
+
+
+@pytest.mark.parametrize("mutate", [
+    lambda a: a.pop("cases"),
+    lambda a: a.update(cases={}),
+    lambda a: a.update(cases={"E1": a["cases"]["E1"]}),
+    lambda a: a["cases"].update(extra={}),
+    lambda a: a["cases"]["E2"].update(verdict="FAIL"),
+    lambda a: a.update(member_compute_codes=["unknown"]),
+    lambda a: a["cases"]["E3"].update(member_compute_codes={"previous": ["conf_00"]}),
+    lambda a: a["cases"]["E4"].update(member_compute_codes={}),
+    lambda a: a["cases"]["E5"].update(excluded={}),
+    lambda a: a["cases"]["E6"].update(k=[10, True]),
+    lambda a: a["cases"]["E7"]["member_compute_codes"][a["acceptance_code"]].pop(),
+    lambda a: a["cases"]["E10"]["member_compute_codes"][a["acceptance_code"]].append("conf_00"),
+    lambda a: a["suite"].update(command="pytest --runslow -k one"),
+    lambda a: a["suite"]["argv"].extend(["--collect-only"]),
+    lambda a: a["suite"].update(returncode=False),
+    lambda a: a["suite"].update(passed=1),
+    lambda a: a["suite"].pop("audit"),
+    lambda a: a["suite"]["audit"].update(complete=False),
+    lambda a: a["suite"]["audit"].update(deselected=1),
+    lambda a: a["suite"]["audit"].update(finished=1),
+    lambda a: a["suite"]["audit"]["release_passed"].pop(),
+])
+def test_reject_contradictions(mutate):
+    acc = _modern()
+    mutate(acc)
+    assert _problems(acc, "0.3.2")
+
+
+def test_record_actual_filtered_command(tmp_path, monkeypatch):
+    import shlex
+    import sys
+    from bench import acceptance
+    monkeypatch.setenv("PYTEST_ADDOPTS", "--collect-only")
+    command = [sys.executable, "-m", "pytest", "-p", "bench.release_audit", "-q",
+               "tests/test_fixtures.py", "-k", "test_pinned_values_name_their_contract"]
+    result = acceptance.run_suite("probe", cmd=command, log=tmp_path/"probe.log")
+    assert result["returncode"] == 0 and result["passed"] == 1
+    assert result["argv"] == command and result["command"] == shlex.join(command)
+    assert result["audit"]["deselected"] > 0 and result["audit"]["finished"] == 1
+    assert _mod().suite_problems(result, "0.3.2")
+
+
+def test_explicit_precompute_refusal_only_for_e19():
+    acc = _modern()
+    row = dict(verdict="PASS", member_compute_codes={})
+    acc["cases"]["E19"] = row
+    assert _problems(acc, "0.3.2")
+    row["outcome"] = "refused_before_compute"
+    assert not _problems(acc, "0.3.2")
+    acc["cases"]["E1"] = row
+    assert _problems(acc, "0.3.2")
+
+
+def test_candidate_pin_and_registry(tmp_path):
+    import shutil
+    from bench.release_stage import verify
+    root = _P.parents[1]
+    for name in ("esp_map.py", "CITATION.cff", "src/espmap/constants.py",
+                 "notebooks/build_notebook.py", "notebooks/espmap_colab.ipynb"):
+        (tmp_path/name).parent.mkdir(exist_ok=True, parents=True)
+        shutil.copyfile(root/name, tmp_path/name)
+    import esp_map
+    version = esp_map.__version__
+    pin = verify(tmp_path, version)
+    assert pin == ("v0.3.1" if version.endswith(".dev0") else "v"+version)
+    notebook = tmp_path/"notebooks/espmap_colab.ipynb"
+    notebook.write_bytes(notebook.read_bytes()+b" ")
+    with pytest.raises(ValueError, match="regenerate"):
+        verify(tmp_path, version)
+    builder = tmp_path/"notebooks/build_notebook.py"
+    builder.write_text(builder.read_text(encoding="utf-8").replace(pin, "v9.9.9"), encoding="utf-8")
+    with pytest.raises(ValueError, match="release pin"):
+        verify(tmp_path, version)

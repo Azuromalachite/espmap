@@ -45,7 +45,7 @@ def _check(r):
 def _sample(raw, site):
     r = read(raw)
     _check(r)
-    evidence = records([raw], allow_default=True)
+    evidence = records([raw], allow_default=True, allow_release=True)
     require(site in evidence["mapped_sites"], "unknown mapped site")
     row = next(x for x in r["sites"]["reaction_sites"] if x["label"] == site)
     values = {rule: (row[rule] or {}).get("V_area_mean_kcal_mol") for rule in RULES}
@@ -119,7 +119,7 @@ def report(blobs, site, variants=(), mesh=None, depth=1):
     """First record anchors all one-axis contrasts and optional NPZ integration."""
     require(isinstance(site, str) and site.strip(), "invalid site label")
     require(blobs and type(depth) is int and 0 <= depth <= 4, "missing inputs or invalid depth")
-    panel = records(blobs, allow_default=True)
+    panel = records(blobs, allow_default=True, allow_release=True)
     frames = [_sample(raw, site) for raw in blobs]
     base = frames[0]
     require(all(x[2]["source"] == base[2]["source"] for x in frames), "site source drift")

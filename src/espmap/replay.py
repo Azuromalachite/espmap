@@ -5,6 +5,8 @@ import math
 import re
 from statistics import median
 
+from espmap.constants import CONTRACT_BY_RELEASE, MEASUREMENT_CONTRACTS
+
 RULES = ("nearest_nucleus", "radius_scaled")
 
 
@@ -142,7 +144,7 @@ def recombine(rows, site, rule):
     return value
 
 
-def records(blobs, *, allow_default=False):
+def records(blobs, *, allow_default=False, allow_release=False):
     """Same mapped ligand only. Never infer homology between molecules by index."""
     frames, coordinates, seen = [], [], set()
     for raw in blobs:
@@ -169,8 +171,16 @@ def records(blobs, *, allow_default=False):
                         approved=inp["approved_smiles"], computed=inp["computed_smiles"],
                         graph_sha256=digest(stable([symbols, g["bonds"]])),
                         build=r["provenance"]["code"], version=r["provenance"]["espmap_version"])
-        require(protocol["build"] and "dirty" not in protocol["build"].lower()
-                and protocol["build"].lower() != "unknown", "unidentified build")
+        build, version = protocol["build"], protocol["version"]
+        # A non-editable wheel has no git commit. Keep its unknown code visible
+        # and require exact version equality across records, even across variants.
+        if build == "unknown" and allow_release:
+            require(isinstance(version, str) and CONTRACT_BY_RELEASE.get(version) in MEASUREMENT_CONTRACTS
+                    and r["provenance"].get("installed_distribution_version") == version
+                    and "measurement_contract" not in r["provenance"], "unidentified build")
+        else:
+            require(isinstance(build, str) and build and build == build.strip()
+                    and "dirty" not in build.lower() and build.lower() != "unknown", "unidentified build")
         frame, mapping = {}, {}
         for site in r["sites"]["reaction_sites"]:
             name, atoms = site["label"], site["atoms"]

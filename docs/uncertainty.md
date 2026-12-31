@@ -85,3 +85,13 @@ No combined error bar, independent-sample interpretation, uncertainty
 threshold or release decision is inferred. A new measurement or comparison
 rule requires its own review. Existing record schemas, native comparison
 thresholds and measurement-contract lookup are unchanged.
+
+## Installed release provenance
+
+A wheel installed outside Git can report an unknown commit. This reader
+accepts the literal `unknown` only when the declared version is a registered
+release and its installed distribution version agrees exactly. The
+contract comes from this package's release registry. The reader keeps
+the original build field visible. It refuses dirty, mismatched, unregistered
+and mixed build identities. The isolated study replay still requires an
+identified commit. Version metadata cannot authenticate a record.
