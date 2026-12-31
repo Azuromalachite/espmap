@@ -111,3 +111,33 @@ Only after explicit release approval should the reviewed transition be
 applied to a clean candidate commit and the dedicated suite and acceptance
 cases executed. Verify that exact candidate, preserve the receipt and
 rerun the tag gate. A tag, merge or announcement is outside this rehearsal.
+
+### Reviewing the release test inventory
+
+From the source root, run this collection-only check on the reviewed
+development tree and again in the disposable staged copy. It does not
+execute any test or create a receipt.
+
+```sh
+PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest -p bench.release_audit --collect-only --runslow -q
+```
+
+Compare both printed tuples with `CENSUS` and `XFAIL` in
+`bench/check_release.py`. They bind the sorted pytest node IDs and the
+strict expected failures separately. Review the node-level diff for any
+change before updating either pin. Never derive the pins from an acceptance
+receipt. Release collection checks both before running any tests.
+
+Use a clean CPU test environment with the test dependencies, PyBerny for
+the optimizer test, and no GPU4PySCF. Unset ESPMAP_FIXTURES even if it
+points to the original records. Plugin autoload is disabled. Only the
+four-member ensemble stub may skip, and only when its plan contains no
+folded member. All other nodes must pass or match the reviewed expected
+failure set. A failed suite stops the standalone case run. Summary counts
+must match the audit, excluding warnings and nested subtest totals.
+
+The receipt must identify the full accepted Git commit matching the
+member build. Run the tag check from the tag checkout with full history.
+It verifies the committed receipt bytes and requires a strict ancestor
+before checking the permitted file differences. The frozen 0.3.1 receipt
+retains its original format.

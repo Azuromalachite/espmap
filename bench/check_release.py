@@ -80,6 +80,40 @@ def case_problems(cases, code, computed):
     return errors
 
 
+# Reviewed separately via --collect-only. Never learn these values from a receipt.
+CENSUS = (1682, "c2b3fdab6c29ade6a745566728b8d29244df64a859fd93c93b460d29032c2b56")
+XFAIL = (17, "9deb256979ac0b0915a83ffff797ce7b431e576c7d18a8e2442f6853f363ab33")
+
+
+# The four-member stub plan need not contain a folded member on every RDKit build.
+OPTIONAL_SKIP = {"tests/test_ensemble_runner.py::test_an_excluded_folded_member_makes_the_ensemble_biased":
+                 "Skipped: no folded member in this plan"}
+
+
+def summary_counts(summary, *, diagnostic=False):
+    """Parse pytest's final line, separating warnings and nested subtests."""
+    if not isinstance(summary, str):
+        return None
+    match = re.fullmatch(r"(.+) in [0-9]+(?:[.][0-9]+)?s(?: [(][0-9:]+[)])?", summary)
+    if not match:
+        return None
+    counts = dict.fromkeys(("passed", "failed", "errors", "skipped", "xfailed", "xpassed"), 0)
+    seen = set()
+    for field in match[1].split(", "):
+        if diagnostic and re.fullmatch(r"[0-9]+ deselected", field):
+            continue
+        part = re.fullmatch(r"([0-9]+) (passed|failed|errors?|skipped|xfailed|xpassed|warnings?|subtests? passed)", field)
+        if not part:
+            return None
+        key = "errors" if part[2] == "error" else part[2]
+        if key in seen:
+            return None
+        seen.add(key)
+        if key in counts:
+            counts[key] = int(part[1])
+    return counts
+
+
 def suite_problems(s, version):
     if version == "0.3.1":
         # Frozen historical format, before collection auditing.
@@ -88,16 +122,21 @@ def suite_problems(s, version):
     if (not isinstance(argv, list) or not argv or not isinstance(argv[0], str) or not argv[0]
             or argv[1:] != SUITE or s.get("command") != shlex.join(argv)):
         return ["unexpected suite command"]
+    counts = summary_counts(s.get("summary"))
+    if not counts or any(type(s.get(k)) is not int or s[k] != v for k, v in counts.items()):
+        return ["suite summary disagrees with counts"]
     a = s.get("audit")
     expected = sorted(x["id"] for x in json.loads(
         (ROOT/"tests/data/ensemble/manifest.json").read_text(encoding="utf-8"))["cases"]
                       if x["cost"] == "slow")
     if (not isinstance(a, dict) or a.get("complete") is not True or a.get("release_passed") != expected
             or any(type(a.get(k)) is not int for k in ("collected", "selected", "finished", "deselected"))
-            or a["deselected"] or not a["collected"] == a["selected"] == a["finished"]
-            or type(s.get("passed")) is not int or s["passed"] < len(expected)
-            or any(type(s.get(k)) is not int or s[k] < 0 for k in ("skipped", "xfailed", "xpassed"))
-            or a["selected"] != sum(s[k] for k in ("passed", "skipped", "xfailed", "xpassed"))):
+            or a["deselected"] or not a["collected"] == a["selected"] == a["finished"] == CENSUS[0]
+            or a.get("census") != CENSUS[1] or a.get("expected_failures") != XFAIL[1]
+            or any(type(a.get(k)) is not int or a[k] != counts[k] for k in ("passed", "xfailed"))
+            or a.get("skips") not in ({}, OPTIONAL_SKIP) or len(a["skips"]) != counts["skipped"]
+            or counts["xfailed"] != XFAIL[0] or counts["passed"] != CENSUS[0] - XFAIL[0] - counts["skipped"]
+            or any(counts[k] for k in ("xpassed", "failed", "errors"))):
         return ["incomplete or filtered suite audit"]
     return []
 
@@ -115,6 +154,13 @@ def problems(acc, version, changed):
     code = acc.get("acceptance_code")
     if commit_of(code) is None:
         out.append(f"accepted code {code!r} is unknown or dirty")
+    if version != "0.3.1":
+        sha = acc.get("acceptance_commit")
+        short = commit_of(code)
+        if (not isinstance(sha, str) or not re.fullmatch("[0-9a-f]{40}", sha)
+                or not short or not sha.startswith(short)
+                or code.startswith(f"v{version}-")):
+            out.append("require the full accepted commit matching the pre-tag build")
     if acc.get("all_pass") is not True:
         out.append("not every acceptance case passed")
     if acc.get("self_contained") is not True:
@@ -142,6 +188,11 @@ def problems(acc, version, changed):
     return out
 
 
+def strict_ancestor(root, base, target):
+    return (base != target and subprocess.run(
+        ["git", "-C", root, "merge-base", "--is-ancestor", base, target]).returncode == 0)
+
+
 def main(argv=None):
     tag = (argv or sys.argv[1:])[0]
     if not re.fullmatch(r"v[0-9]+[.][0-9]+[.][0-9]+", tag):
@@ -165,9 +216,29 @@ def main(argv=None):
     if not isinstance(acc, dict):
         return 1
     base = commit_of(acc.get("acceptance_code"))
+    if version != "0.3.1":
+        base = acc.get("acceptance_commit")
+        if not isinstance(base, str) or not re.fullmatch("[0-9a-f]{40}", base):
+            print("missing full acceptance commit")
+            return 1
+        git = ["git", "-C", ROOT]
+        try:
+            target = subprocess.check_output(git + ["rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}"],
+                                             text=True).strip()
+            if (not strict_ancestor(ROOT, base, target)
+                    or subprocess.check_output(git + ["rev-parse", "HEAD"], text=True).strip() != target
+                    or subprocess.check_output(git + ["show", f"{target}:{path.relative_to(ROOT).as_posix()}"])
+                    != path.read_bytes()):
+                print("require tagged receipt at HEAD and a strictly earlier accepted ancestor")
+                return 1
+        except subprocess.CalledProcessError:
+            print("cannot resolve tag or receipt")
+            return 1
+    else:
+        target = tag
     changed = []
     if base:
-        r = subprocess.run(["git", "-C", str(ROOT), "diff", "--no-renames", "--name-only", "-z", base, tag],
+        r = subprocess.run(["git", "-C", str(ROOT), "diff", "--no-renames", "--name-only", "-z", base, target],
                            capture_output=True, text=True)
         if r.returncode != 0:
             print(f"{tag}: cannot diff the accepted commit {base}: {r.stderr.strip()}")

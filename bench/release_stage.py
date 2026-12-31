@@ -33,6 +33,11 @@ def verify(root, version):
     table = ast.literal_eval(data["CONTRACT_BY_RELEASE"])
     contract = ast.literal_eval(data["MEASUREMENT_CONTRACT"])
     require(contract == "espmap.numeric/1" and table.get("0.3.1") == contract, "contract drift")
+    expected = dict.fromkeys(("0.3.0", "0.3.1"), contract)
+    if version == TARGET:
+        expected[TARGET] = contract
+    require(version in (DEV, TARGET) and table == expected
+            and len(data["CONTRACT_BY_RELEASE"].keys) == len(expected), "release registry drift")
     if version == DEV:
         require(TARGET not in table and DEV not in table, "premature release registration")
         pin = "v0.3.1"

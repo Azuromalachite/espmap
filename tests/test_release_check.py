@@ -110,8 +110,12 @@ def _modern():
     manifest = json.loads((_P.parents[1]/"tests/data/ensemble/manifest.json").read_text(encoding="utf-8"))
     required = sorted(row["id"] for row in manifest["cases"] if row["cost"] == "slow")
     s = acc["suite"]
-    n = sum(s[k] for k in ("passed", "skipped", "xfailed", "xpassed"))
+    acc["acceptance_commit"] = acc["acceptance_code"].split("-g")[-1].ljust(40, "0")
+    n, digest = _mod().CENSUS
+    xf, xdigest = _mod().XFAIL
+    s.update(passed=n-xf, skipped=0, xfailed=xf, summary=f"{n-xf} passed, {xf} xfailed in 123.40s (0:02:03)")
     s.update(argv=cmd, command=shlex.join(cmd), audit=dict(
+        skips={}, census=digest, expected_failures=xdigest, passed=n-xf, xfailed=xf,
         complete=True, collected=n, selected=n, finished=n, deselected=0, release_passed=required))
     return acc
 
@@ -119,9 +123,24 @@ def _modern():
 def test_audited_shape():
     assert not _problems(_modern(), "0.3.2")
     assert _problems(_modern(), "0.3.2", ["bench/acceptance_v0.3.1.json"])
+    acc = _modern()
+    s = acc["suite"]
+    s["passed"] -= 1
+    s.update(skipped=1, summary=f"{s['passed']} passed, 1 skipped, {s['xfailed']} xfailed in 1.00s")
+    s["audit"].update(passed=s["passed"], skips=_mod().OPTIONAL_SKIP.copy())
+    assert not _problems(acc, "0.3.2")
+    s["audit"]["skips"] = {"tests/test_fixtures.py::test_pinned_values_name_their_contract": "Skipped: dry"}
+    assert _problems(acc, "0.3.2")
 
 
 @pytest.mark.parametrize("mutate", [
+    lambda a: a.pop("acceptance_commit"),
+    lambda a: a.update(acceptance_commit="0"*40),
+    lambda a: a.update(acceptance_commit=a["acceptance_commit"][:12]),
+    lambda a: a["suite"].update(summary="1 passed in 0.01s"),
+    lambda a: a["suite"]["audit"].update(census="0"*64),
+    lambda a: a["suite"]["audit"].update(expected_failures="0"*64),
+    lambda a: a["suite"]["audit"].update(passed=21),
     lambda a: a.pop("cases"),
     lambda a: a.update(cases={}),
     lambda a: a.update(cases={"E1": a["cases"]["E1"]}),
@@ -187,6 +206,13 @@ def test_candidate_pin_and_registry(tmp_path):
     version = esp_map.__version__
     pin = verify(tmp_path, version)
     assert pin == ("v0.3.1" if version.endswith(".dev0") else "v"+version)
+    registry = tmp_path/"src/espmap/constants.py"
+    original = registry.read_text(encoding="utf-8")
+    registry.write_text(original.replace('"0.3.0": "espmap.numeric/1"', '"0.3.0": "espmap.numeric/999"'),
+                        encoding="utf-8")
+    with pytest.raises(ValueError, match="registry"):
+        verify(tmp_path, version)
+    registry.write_text(original, encoding="utf-8")
     notebook = tmp_path/"notebooks/espmap_colab.ipynb"
     notebook.write_bytes(notebook.read_bytes()+b" ")
     with pytest.raises(ValueError, match="regenerate"):
@@ -195,3 +221,81 @@ def test_candidate_pin_and_registry(tmp_path):
     builder.write_text(builder.read_text(encoding="utf-8").replace(pin, "v9.9.9"), encoding="utf-8")
     with pytest.raises(ValueError, match="release pin"):
         verify(tmp_path, version)
+
+
+def test_reject_consistent_but_incomplete_counts():
+    for subset in (True, False):
+        acc = _modern()
+        s = acc["suite"]
+        a = s["audit"]
+        passed = len(a["release_passed"])
+        total = passed if subset else a["selected"]
+        skipped = total - passed
+        a.update(selected=total, collected=total, finished=total, passed=passed, xfailed=0)
+        s.update(passed=passed, skipped=skipped, xfailed=0,
+                 summary=f"{passed} passed, {skipped} skipped in 5.10s")
+        assert _problems(acc, "0.3.2")
+
+
+def test_reject_tag_as_its_own_base():
+    acc = _modern()
+    code = "v0.3.2"
+    old = acc["acceptance_code"]
+    acc.update(acceptance_code=code, member_compute_codes=[code])
+    acc["suite"]["code"] = code
+    for row in acc["cases"].values():
+        groups = row["member_compute_codes"]
+        if groups:
+            groups[code] = groups.pop(old)
+    assert _problems(acc, "0.3.2")
+
+
+def test_strict_ancestry(tmp_path):
+    import subprocess
+
+    def git(*args):
+        return subprocess.check_output(["git", "-C", tmp_path, "-c", "user.name=test",
+                                        "-c", "user.email=test@example.org", *args], text=True).strip()
+
+    git("init", "-q")
+    git("commit", "--allow-empty", "-qm", "base")
+    base = git("rev-parse", "HEAD")
+    git("commit", "--allow-empty", "-qm", "receipt")
+    tip = git("rev-parse", "HEAD")
+    check = _mod().strict_ancestor
+    assert check(tmp_path, base, tip)
+    assert not check(tmp_path, tip, tip)
+    assert not check(tmp_path, tip, base)
+    git("checkout", "-q", "--detach", base)
+    git("commit", "--allow-empty", "-qm", "sibling")
+    assert not check(tmp_path, git("rev-parse", "HEAD"), tip)
+
+
+def test_fixture_override_fails_before_launch(monkeypatch, tmp_path):
+    from bench import acceptance
+    for value in ("", str(_P.parents[1]/"fixtures/records")):
+        monkeypatch.setenv("ESPMAP_FIXTURES", value)
+        with pytest.raises(ValueError, match="ESPMAP_FIXTURES"):
+            acceptance.run_suite("probe", cmd=["never-launch"], log=tmp_path/"log")
+    assert not (tmp_path/"log").exists()
+
+
+def test_summary_subtests_are_separate():
+    parse = _mod().summary_counts
+    assert parse("9 passed, 1 warning, 38 subtests passed in 1.02s")["passed"] == 9
+    assert parse("9 passed, 1 error in 1.02s")["errors"] == 1
+    assert parse("9 passed, 3 passed in 1.02s") is None
+    assert parse("9 passed, 3 deselected in 1.02s") is None
+
+
+def test_audit_detects_setup_skip(tmp_path, monkeypatch):
+    import sys
+    from bench import acceptance
+    probe = tmp_path/"test_probe.py"
+    probe.write_text("import pytest\ndef test_ok(): pass\n@pytest.mark.skip\ndef test_missing(): pass\n",
+                     encoding="utf-8")
+    monkeypatch.delenv("ESPMAP_FIXTURES", raising=False)
+    result = acceptance.run_suite("probe", cmd=[sys.executable, "-m", "pytest", "-p", "bench.release_audit",
+                                                "-q", str(probe)], log=tmp_path/"probe.log")
+    assert result["returncode"] == 0 and result["skipped"] == 1
+    assert result["audit"]["finished"] == 2 and not result["audit"]["complete"]
