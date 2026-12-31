@@ -16,7 +16,7 @@ LEGACY = (ROOT / "bench/site_partition.jsonl").read_bytes()
 NATIVE = [(ROOT / f"fixtures/records/Z3Z13-18OAc_{k}.json").read_bytes() for k in ("extended", "folded")]
 SUMMARY = (b"ligand_id\tinchi_key\tmicrostate\tformal_charge\trdkit_version\tseed\tn_embedded\t"
            b"n_unique_within_3kcal\tn_eq_basins_3kcal\tn_ax_basins_3kcal\n"
-           b"L\tAAAAAAAAAAAAAA-BBBBBBBBBB-C\tneutral\t0\t1\t42\t7\t2\t1\t1\n")
+           b"L\tAAAAAAAAAAAAAA-BBBBBBBBBB-C\tneutral\t0\t1.2.3\t42\t7\t2\t1\t1\n")
 DETAIL = (b"ligand_id\tseed\tbasin_rank\trel_energy_kcal_mol\tembedding_count\tB_ring_state\tevidence_tier\n"
           b"L\t42\t1\t0\t3\tequatorial\tfixture\nL\t42\t2\t2.5\t2\taxial\tfixture\n")
 
@@ -74,10 +74,62 @@ class Study(unittest.TestCase):
         row["sites"]["reaction_sites"].reverse()
         self.assertEqual(study.records(NATIVE), study.records([NATIVE[0], study.stable(row)]))
 
+    def test_independent_evidence_after_refreeze(self):
+        for change in (lambda r: r["validity"].update(electronic=False),
+                       lambda r: r["validity"].update(surface=False),
+                       lambda r: r["validity"].update(input=1),
+                       lambda r: r["settings"].update(basis="sto-3g"),
+                       lambda r: r["settings"].update(iso=.001),
+                       lambda r: r["settings"].update(solvent="water"),
+                       lambda r: r["settings"].update(xc="other"),
+                       lambda r: r["settings"].update(density_fit=False),
+                       lambda r: r["sites"]["atoms"][0].update(atom_map=999),
+                       lambda r: r["sites"]["atoms"][0].update(index=1),
+                       lambda r: r["sites"]["identity"].update(mapped_match=False),
+                       lambda r: r["sites"]["reaction_sites"][0]["nearest_nucleus"].update(area_A2=0),
+                       lambda r: r["sites"]["reaction_sites"][0]["radius_scaled"].update(
+                           V_area_mean_kcal_mol=100.)):
+            row = study.read(NATIVE[1])
+            change(row)
+            blobs = [NATIVE[0], study.stable(row)]
+            with self.assertRaises(ValueError):
+                study.replay(study.plan("records", blobs), blobs)
+
+    def test_swapped_atom_maps(self):
+        r = study.read(NATIVE[1])
+        a, b = r["sites"]["atoms"][:2]
+        a["atom_map"], b["atom_map"] = b["atom_map"], a["atom_map"]
+        with self.assertRaisesRegex(ValueError, "protocol drift"):
+            study.records([NATIVE[0], study.stable(r)])
+
+    def test_attrition(self):
+        fields = dict(n_mmff_failed=1, n_cip_failed=1, **{"n_unique_allatom_0.25A": 3})
+        self.assertEqual(study.attrition(fields, [1, 2], 5)["outside_embeddings"], 3)
+        for missing in (0, 1, 2):
+            with self.assertRaises(ValueError):
+                study.attrition(fields, [1, 2], missing)
+        with self.assertRaises(ValueError):
+            study.attrition(dict(n_mmff_failed=1), [1, 2], 0)
+        with self.assertRaises(ValueError):
+            study.attrition(dict(fields, n_mmff_failed=-1), [1, 2], 4)
+        self.assertEqual(study.basins(SUMMARY, DETAIL)["groups"][0]["attrition"]["status"], "unresolved")
+
+    def test_cutoffs_and_weights(self):
+        rows = study.basins(SUMMARY, DETAIL.replace(b"2.5", b"2.0"))["groups"][0]
+        cuts = rows["cutoffs_kcal_mol"]
+        self.assertEqual(cuts["1"]["embeddings"], 3)
+        self.assertEqual(cuts["2"]["equal_basin_fraction"], .5)
+        self.assertEqual(cuts["2"]["embedding_fraction"], .6)
+        self.assertEqual(cuts["2"], cuts["3"])
+        with self.assertRaises(ValueError):
+            study.basins(SUMMARY.replace(b"1.2.3", b"unknown"), DETAIL)
+
     def test_missing_surface_counted(self):
         r = study.read(NATIVE[1])
         site = r["sites"]["reaction_sites"][0]
-        site["nearest_nucleus"]["area_A2"] = 0
+        for i in site["atoms"]:
+            r["sites"]["atoms"][i]["nearest_nucleus"].update(area_A2=0, V_area_mean_kcal_mol=None)
+        site["nearest_nucleus"].update(area_A2=0, V_area_mean_kcal_mol=None)
         result = study.records([NATIVE[0], study.stable(r)])["uncertainty"]
         self.assertNotIn(site["label"], result["sites"])
         self.assertEqual(result["excluded"], [dict(site=site["label"], missing=[(1, "nearest_nucleus")])])

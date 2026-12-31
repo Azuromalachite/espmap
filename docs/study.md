@@ -38,6 +38,19 @@ coordinate digest, and matches explicitly mapped reaction-site labels and
 atom sets. Reordering site rows is fine. A renamed site, changed atom membership
 or repeated geometry fails. A site without surface in either partition is
 excluded across all members with its zero-based input position and rule.
+All four validity flags must be true. The replay checks the reported chemical
+and mapped identities, heavy-atom map census, atom ordering, and consistency of
+map numbers across records. The same incorrectly annotated map on every record
+can still require an independent structural review. Each site area and ESP
+mean must agree with its constituent atomic rows within 1e-10 absolute or
+relative tolerance in the recorded units. A missing exposed site is an error.
+
+The offline reader checks shared settings against the analysis fields, including
+the functional, normalized basis, solvent convention, density fitting, grid
+and isovalue. Use the canonical functional spelling. The reader cannot resolve
+libxc aliases or independently reconstruct a geometry's declared history.
+It also requires matching solver settings across records.
+
 Use the native `espmap compare` correspondence and convergence checks for
 different molecules. This mode cannot establish homology, convergence or
 completeness of a supplied conformer selection.
@@ -89,8 +102,58 @@ Both tab-separated files use `ligand_id` and `seed`. Extra columns are allowed.
 - Detail needs `basin_rank` (one-based within group), `rel_energy_kcal_mol`,
   `embedding_count`, `B_ring_state` (axial or equatorial) and `evidence_tier`.
 
-The importer reconciles group and state counts and reports embeddings outside
-the retained inventory. It cannot infer why they are absent. Rank has no
-cross-seed meaning. The result remains `inventory_only`. Coordinates, atom
-correspondence, spin and completed ESP measurements require separate evidence.
+Provide `n_mmff_failed`, `n_cip_failed` and `n_unique_allatom_0.25A` together
+to reconcile disjoint sequential failures and basins excluded by the 3 kcal/mol
+window. Without these fields the unrepresented count stays unresolved.
+The generator version must be uniform. If supplied, the equatorial embedding
+fraction must match to three decimals. An optional signed torsion column
+`state_angle_deg` (also accepted as `C4_C3_C2_C1p_deg`) uses a 140 degree
+absolute threshold. Values rounded to the boundary are ambiguous.
+
+The cutoff report uses inclusive thresholds of 1, 2 and 3 kcal/mol on the
+reported energies within each seed. It reports the equatorial fraction under
+equal basin weights and under observed embedding counts. Neither weighting
+estimates equilibrium populations. The archive cannot test larger windows.
+Rank has no cross-seed meaning. These data stay at `inventory_only`.
+
+## Optional coordinate replay
+
+The separate RDKit script supports one explicit protocol. It needs the recorded
+RDKit version, complete attrition fields and zero minimization or stereo failures.
+Keep input tables, spec, manifest and output together outside the repository.
+Use a new output path. The standard-library replay above has no RDKit dependency.
+
+```sh
+python bench/basin_coords.py plan.json summary.tsv basins.tsv spec.json coordinates.json
+python -m unittest discover -s tests -p test_basin_coords.py
+```
+
+For example, the following spec describes a small test alcohol. Each ligand
+key must match its inventory ID. Use zero-based heavy-atom indices in the
+reparsed canonical isomeric SMILES. The caller must check these indices and
+retain the spec digest independently.
+
+```json
+{"draws":1,"ligands":{"L":{"smiles":"CC[C@H](C)O","center":2,"cip":"S",
+ "methylene":1,"anchor":2,"optional_oh":4,"dihedral":[0,1,2,3]}}}
+```
+
+This mode assumes one specified tetrahedral centre and an explicit methylene
+after hydrogen addition. The anchor must have one hydroxyl oxygen at the given
+index or no oxygen neighbour when `optional_oh` is null. For each conformer,
+replace each methylene hydrogen separately with deuterium in a copy and
+reassign CIP from 3D. Require one R and one S result. Store those hydrogen
+indices per conformer. Never transfer them by rank or across molecules.
+
+Replay uses 1–100 single-thread ETKDGv3 draws per seed, MMFF94s minimization
+with 500 iterations, energy-ordered all-atom best-RMS clustering below 0.25 Å
+and an inclusive 3 kcal/mol window on unrounded energies. Retain the full
+coordinates and SHA-256 per representative. Check total and retained counts,
+then compare regenerated ranks on energy rounded to three decimals, embedding
+count, state and, when supplied, signed angle rounded to one decimal.
+
+A mismatch writes diagnostic coordinates tagged `quarantined` and exits 2.
+Stop there. Other invalid inputs can abort before output. Even a
+`summary_consistent` result only reproduces summaries. Without original
+coordinate hashes, regenerated coordinates cannot establish byte identity.
 No mode supports claims about metal coordination or reaction outcomes.

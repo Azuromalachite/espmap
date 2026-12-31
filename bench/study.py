@@ -80,6 +80,83 @@ def budget(samples):
                 if result else None)
 
 
+def validate_protocol(r, analysis):
+    """Compare the overlapping settings of native records. Refuse unknown aliases."""
+    settings = r["settings"]
+    require(all(r["validity"][k] is True for k in ("input", "surface", "electronic", "sites")),
+            "incomplete validity")
+    for k in ("spacing_bohr", "margin_bohr", "iso"):
+        require(number(settings[k]) > 0, "nonpositive grid or isovalue")
+    solv = settings["solvent"]
+    solv = None if solv is None or solv.lower() == "vacuum" else solv.lower()
+    rf = settings["include_reaction_field"]
+    require(type(rf) is bool and type(settings["density_fit"]) is bool and (solv or not rf),
+            "solvent or density fitting")
+    convention = ("polarised solute + PCM reaction field" if rf else
+                  "polarised solute only (reaction field excluded)") if solv else None
+    require(settings["solvent_esp"] == convention, "solvent ESP mismatch")
+    basis = re.sub(r"[-_ ]", "", settings["basis"].lower()).replace("(d,p)", "**").replace("(d)", "*")
+    expected = dict(xc=settings["xc"].lower(), basis=basis, solvent=solv, solvent_esp=convention,
+                    spacing_bohr=float(settings["spacing_bohr"]), margin_bohr=float(settings["margin_bohr"]),
+                    density_fit=settings["density_fit"], geometry_method=analysis["geometry_method"],
+                    surface_definition=dict(property="electron_density", isovalue_e_bohr3=float(settings["iso"])))
+    require(basis and expected["xc"] and analysis["geometry_method"] and stable(expected) == stable(analysis),
+            "settings disagree with analysis")
+    require(type(settings["gpu"]) is bool and type(settings["grids_level"]) is int and
+            settings["grids_level"] >= 0 and number(settings["conv_tol"]) > 0, "solver settings")
+    return {k: settings[k] for k in ("gpu", "grids_level", "conv_tol", "optimize")}
+
+
+def atom_table(r, symbols):
+    sites = r["sites"]
+    identity = sites["identity"]
+    require(sites["schema"] == "espmap.sites/1" and identity["chemical_match"] is True
+            and identity["mapped_match"] is True and identity["chemical_smiles"] == r["input"]["computed_smiles"]
+            and identity["mapped_smiles"] == r["input"]["approved_smiles"], "mapped identity")
+    rows = unique((a["index"], a) for a in sites["atoms"])
+    require(all(type(i) is int for i in rows) and set(rows) == set(range(len(symbols))), "atom census")
+    maps = []
+    for i, element in enumerate(symbols):
+        atom = rows[i]
+        tag = atom["atom_map"]
+        require(atom["element"] == element and (tag is None if element == "H" else
+                type(tag) is int and tag > 0), "atom identity")
+        maps.append(tag)
+    tags = [k for k in maps if k is not None]
+    declared = [int(k) for k in re.findall(r":([0-9]+)\]", identity["mapped_smiles"])]
+    require(tags and len(tags) == len(set(tags)) and sorted(tags) == sorted(declared), "map census")
+    return rows, maps
+
+
+def recombine(rows, site, rule):
+    """Replay area and mean independently before classifying a buried site."""
+    areas, moments = [], []
+    for i in site["atoms"]:
+        stats = rows[i][rule]
+        area = number(stats["area_A2"])
+        require(area >= 0, "negative atomic area")
+        if area:
+            areas.append(area)
+            moments.append(area * number(stats["V_area_mean_kcal_mol"]))
+        else:
+            require(stats.get("V_area_mean_kcal_mol") is None, "buried atom with mean")
+    total = math.fsum(areas)
+    supplied = site[rule]
+    if supplied is None:
+        require(total == 0, "missing exposed site")
+        return None
+    require(number(supplied["area_A2"]) >= 0 and (supplied["area_A2"] > 0) == (total > 0)
+            and math.isclose(supplied["area_A2"], total, rel_tol=1e-10, abs_tol=1e-10),
+            "site area disagrees with atoms")
+    if total == 0:
+        require(supplied.get("V_area_mean_kcal_mol") is None, "buried site with mean")
+        return None
+    value = number(supplied["V_area_mean_kcal_mol"])
+    require(math.isclose(value, math.fsum(moments)/total, rel_tol=1e-10, abs_tol=1e-10),
+            "site mean disagrees with atoms")
+    return value
+
+
 def records(blobs):
     """Same mapped ligand only. Never infer homology between molecules by index."""
     frames, coordinates, seen = [], [], set()
@@ -99,12 +176,11 @@ def records(blobs):
         coordinates.append(dict(sha256=digest(stable([symbols, xyz])), geometry_sha1=g["sha1"]))
         analysis = r["key_fields"]["analysis"]
         require(hashlib.sha1(stable(analysis)).hexdigest() == r["analysis_key"], "analysis digest")
-        require(all(k in analysis for k in ("xc", "basis", "solvent", "spacing_bohr", "margin_bohr",
-                                             "geometry_method", "surface_definition", "density_fit")),
-                "incomplete protocol")
+        settings = validate_protocol(r, analysis)
+        atom_rows, atom_maps = atom_table(r, symbols)
         for k in ("charge", "spin"):
             require(type(g[k]) is int and type(inp[k]) is int and g[k] == inp[k], "electronic state")
-        protocol = dict(analysis=analysis, charge=g["charge"], spin=g["spin"],
+        protocol = dict(analysis=analysis, settings=settings, atom_maps=atom_maps, charge=g["charge"], spin=g["spin"],
                         approved=inp["approved_smiles"], computed=inp["computed_smiles"],
                         graph_sha256=digest(stable([symbols, g["bonds"]])),
                         build=r["provenance"]["code"], version=r["provenance"]["espmap_version"])
@@ -118,15 +194,7 @@ def records(blobs):
             require(atoms and len(set(atoms)) == len(atoms) and
                     all(type(i) is int and 0 <= i < len(symbols) for i in atoms), "atom membership")
             mapping[name] = sorted(atoms)
-            frame[name] = {}
-            for rule in RULES:
-                stats = site[rule]
-                if stats is None:
-                    frame[name][rule] = None
-                    continue
-                area = number(stats["area_A2"])
-                require(area >= 0, "negative site area")
-                frame[name][rule] = number(stats["V_area_mean_kcal_mol"]) if area else None
+            frame[name] = {rule: recombine(atom_rows, site, rule) for rule in RULES}
         require(len(set(map(tuple, mapping.values()))) == len(mapping), "site alias")
         if frames:
             require(stable(protocol) == stable(reference), "ligand or protocol drift")
@@ -214,6 +282,33 @@ def table(raw):
         yield row
 
 
+def attrition(row, rows, missing):
+    fields = {"n_mmff_failed", "n_cip_failed", "n_unique_allatom_0.25A"}
+    if not fields.intersection(row):
+        return dict(status="unresolved")
+    require(fields <= row.keys(), "partial attrition")
+    mmff, cip, unique_count = (int(row[k]) for k in ("n_mmff_failed", "n_cip_failed", "n_unique_allatom_0.25A"))
+    excluded = unique_count-len(rows)
+    outside = missing-mmff-cip
+    require(min(mmff, cip, excluded, outside) >= 0 and outside >= excluded and
+            (outside == 0) == (excluded == 0), "attrition mismatch")
+    return dict(status="reconciled", mmff_failed=mmff, cip_failed=cip,
+                outside_embeddings=outside, outside_basins=excluded)
+
+
+def sensitivity(rows):
+    # Conditional on the supplied, rounded energies. Never treat draw counts as populations.
+    result = {}
+    for cap in (1, 2, 3):
+        selected = [r for r in rows if r["relative_kcal_mol"] <= cap]
+        eq = [r for r in selected if r["state"] == "equatorial"]
+        count = sum(r["embeddings"] for r in selected)
+        result[str(cap)] = dict(basins=len(selected), embeddings=count,
+                                equal_basin_fraction=len(eq)/len(selected),
+                                embedding_fraction=sum(r["embeddings"] for r in eq)/count)
+    return result
+
+
 def basins(summary, detail):
     """Join existing geometry summaries. A rank only identifies a basin within one seed."""
     def key(row):
@@ -232,6 +327,18 @@ def basins(summary, detail):
         require(0 <= energy <= 3 and count > 0, "basin values")
         buckets[k][rank] = dict(rank=rank, relative_kcal_mol=energy, embeddings=count,
                                 state=r["B_ring_state"], source_tier=r["evidence_tier"])
+        angles = [number(float(r[k])) for k in ("state_angle_deg", "C4_C3_C2_C1p_deg") if k in r]
+        if angles:
+            require(len(set(angles)) == 1, "conflicting dihedrals")
+            angle = angles[0]
+            require(abs(angle) <= 180, "dihedral")
+            if abs(angle) != 140:  # Rounded values at the threshold cannot decide the state.
+                require(r["B_ring_state"] == ("axial" if abs(angle) < 140 else "equatorial"),
+                        "ring state disagrees with angle")
+            buckets[k][rank]["angle_deg"] = angle
+    versions = {row["rdkit_version"] for row in groups.values()}
+    require(len(versions) == 1 and re.fullmatch(r"[0-9]+(?:\.[0-9]+){2}", next(iter(versions))),
+            "generator version drift")
     for (ligand, seed), row in sorted(groups.items()):
         identity = dict(inchi_key=row["inchi_key"], microstate=row["microstate"],
                         formal_charge=int(row["formal_charge"]))
@@ -251,7 +358,12 @@ def basins(summary, detail):
         total = int(row["n_embedded"])
         missing = total-sum(x["embeddings"] for x in rows)
         require(missing >= 0, "embedding count")
+        cuts = sensitivity(rows)
+        if "eq_embedding_frac_within_3kcal" in row:
+            require(round(cuts["3"]["embedding_fraction"], 3) == number(float(row["eq_embedding_frac_within_3kcal"])),
+                    "embedding fraction mismatch")
         result.append(dict(ligand_id=ligand, seed=seed, generator_version=row["rdkit_version"],
+                           attrition=attrition(row, rows, missing), cutoffs_kcal_mol=cuts,
                            embedded=total, unrepresented=missing, basins=rows))
     return dict(level="inventory_only", ligands=identities, groups=result,
                 n_basins=sum(map(len, buckets.values())), missing=["coordinates", "ESP measurements"])
