@@ -2,6 +2,11 @@
 
 Multi-agent entry point for `espmap`. The governing engineering contract—architecture, the nine non-regressable physics/gate invariants, the measured error budget, deliberate exclusions, and the `MEASUREMENT_CONTRACT` versioning rule—lives in [`CLAUDE.md`](CLAUDE.md). Read [`CLAUDE.md`](CLAUDE.md) in full before modifying code, fixtures, or documentation.
 
+## Package Layout
+
+- Core modules live in the acyclic layered package `src/espmap/` (`L0` constants/colormaps through `L5` cli + `L6` `__main__`), governed by `contracts/layers.json` and enforced by `tools/check_repo.py`.
+- Root `esp_map.py` remains the backwards-compatible facade and CLI entry point (`python esp_map.py ...`, `python -m espmap ...`, and the `espmap` console script).
+
 ## Required Verification Gates
 
 Run these checks before opening or merging any pull request:

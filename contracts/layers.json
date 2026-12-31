@@ -1,0 +1,121 @@
+{
+  "package": "espmap",
+  "facade": "esp_map",
+  "description": "Acyclic layered architecture for src/espmap/ enforced by tools/check_repo.py.",
+  "modules": {
+    "constants": {
+      "layer": 0,
+      "forbidden_imports": [
+        "pyscf",
+        "rdkit",
+        "matplotlib",
+        "skimage",
+        "plotly",
+        "cmcrameri"
+      ]
+    },
+    "colormaps": {
+      "layer": 0,
+      "forbidden_imports": [
+        "pyscf",
+        "rdkit",
+        "skimage",
+        "plotly"
+      ]
+    },
+    "records": {
+      "layer": 1,
+      "forbidden_imports": [
+        "rdkit",
+        "matplotlib",
+        "skimage",
+        "plotly"
+      ]
+    },
+    "electronic": {
+      "layer": 1,
+      "forbidden_imports": [
+        "rdkit",
+        "matplotlib",
+        "plotly"
+      ]
+    },
+    "geometry": {
+      "layer": 1,
+      "forbidden_imports": [
+        "pyscf",
+        "matplotlib",
+        "skimage",
+        "plotly"
+      ]
+    },
+    "render": {
+      "layer": 1,
+      "forbidden_imports": [
+        "pyscf",
+        "rdkit",
+        "skimage"
+      ]
+    },
+    "gate": {
+      "layer": 2,
+      "forbidden_imports": [
+        "pyscf",
+        "matplotlib",
+        "skimage",
+        "plotly"
+      ]
+    },
+    "surface": {
+      "layer": 2,
+      "forbidden_imports": [
+        "rdkit",
+        "matplotlib",
+        "plotly"
+      ]
+    },
+    "sites": {
+      "layer": 2,
+      "forbidden_imports": [
+        "pyscf",
+        "matplotlib",
+        "skimage",
+        "plotly"
+      ]
+    },
+    "ensembles": {
+      "layer": 3,
+      "forbidden_imports": [
+        "pyscf",
+        "matplotlib",
+        "skimage",
+        "plotly"
+      ]
+    },
+    "selftest": {
+      "layer": 3,
+      "forbidden_imports": [
+        "rdkit",
+        "skimage",
+        "plotly"
+      ]
+    },
+    "compare": {
+      "layer": 4,
+      "forbidden_imports": [
+        "pyscf",
+        "matplotlib",
+        "skimage",
+        "plotly"
+      ]
+    },
+    "cli": {
+      "layer": 5,
+      "forbidden_imports": []
+    },
+    "__main__": {
+      "layer": 6,
+      "forbidden_imports": []
+    }
+  }
+}

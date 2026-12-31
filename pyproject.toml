@@ -45,6 +45,8 @@ espmap = "esp_map:main"
 
 [tool.setuptools]
 py-modules = ["esp_map"]
+packages = ["espmap"]
+package-dir = { espmap = "src/espmap" }
 
 [tool.setuptools.dynamic]
 version = { attr = "esp_map.__version__" }

@@ -50,6 +50,12 @@ jobs:
         run: |
           pip install --quiet ruff
           ruff check --select E,F,W,B,UP,SIM --ignore E501 tools/ tests/test_invariants_fast.py
+      - name: Non-editable wheel install smoke test
+        if: matrix.python-version == '3.12'
+        run: |
+          pip install --quiet --no-deps --no-build-isolation --target /tmp/espmap_whl .
+          PYTHONPATH=/tmp/espmap_whl python -c "import esp_map, espmap; assert esp_map.__version__ == espmap.__version__"
+          PYTHONPATH=/tmp/espmap_whl python -m espmap --help > /dev/null
 
   release:
     name: release evidence is about this tag's code
