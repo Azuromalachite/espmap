@@ -102,6 +102,13 @@ def generate(group, identity, spec, draws):
     ids = AllChem.EmbedMultipleConfs(m, numConfs=draws, params=params)
     require(len(ids) == group["embedded"], "embedding drift")
     opt = minimize(m, ids, spec)
+    return summarize(group, spec, m, opt)
+
+
+def summarize(group, spec, m, opt):
+    # Save every minimum before best-RMS alignment changes probe coordinates.
+    minima = [dict(kcal_mol=e, xyz_angstrom=m.GetConformer(i).GetPositions().tolist())
+              for e, i in opt]
     kept, _ = cluster(m, opt)
     low = [(e-kept[0][0], i, n) for e, i, n in kept if e-kept[0][0] <= 3.]
     differences, result = [], []
@@ -128,6 +135,7 @@ def generate(group, identity, spec, draws):
                            geometry_sha256=study.digest(study.stable(geometry)),
                            stereo=stereo(m, cid, spec), angle_deg=angle))
     return dict(ligand_id=group["ligand_id"], seed=group["seed"], total_basins=len(kept),
+                minima=minima,
                 status="quarantined" if differences else "summary_consistent",
                 discrepancies=differences, conformers=result)
 
@@ -140,7 +148,7 @@ def recover(plan, blobs, raw_spec):
     require(set(spec["ligands"]) == set(inventory["ligands"]), "ligand census")
     groups = [generate(g, inventory["ligands"][g["ligand_id"]], spec["ligands"][g["ligand_id"]],
                        spec["draws"]) for g in inventory["groups"]]
-    return dict(schema="espmap.basin-coordinates/1", level="regenerated", claims_allowed=False,
+    return dict(schema="espmap.basin-coordinates/2", level="regenerated", claims_allowed=False,
                 status="quarantined" if any(g["discrepancies"] for g in groups) else "summary_consistent",
                 rdkit_build=rdBase.rdkitBuild,
                 inventory_sha256=study.digest(study.stable(report)), spec_sha256=study.digest(raw_spec),

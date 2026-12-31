@@ -86,6 +86,7 @@ def minimize(raw):
     require([a.GetSymbol() for a in m.GetAtoms()] == contract["symbols"] and
             [[b.GetBeginAtomIdx(), b.GetEndAtomIdx(), b.GetBondTypeAsDouble()] for b in m.GetBonds()]
             == contract["bonds"], "atom order drift")
+    require(type(contract["seed"]) is int and 0 <= contract["seed"] < 2**31, "seed drift")
     require(type(contract["draws"]) is int and 1 <= contract["draws"] <= 100, "draw count")
     ids = list(range(contract["draws"]))
     restore(m, raw["raw"]["xyz_angstrom"])
@@ -110,6 +111,54 @@ def row(a, b):
                                   cells=[minimize(x) for x in inputs]))
 
 
+def verify_cell(contract, stages):
+    """Reconstruct cluster membership and retention independently of stage digests."""
+    n = contract["draws"]
+    require(type(n) is int and 1 <= n <= 100, "invalid draw count")
+    for key in ("raw", "minimized"):
+        m = bc.molecule(contract["case"])
+        restore(m, stages[key]["xyz_angstrom"])
+        require(m.GetNumConformers() == n and frame(m, range(n)) == stages[key], "frame drift")
+    energies = list(map(study.number, stages["kcal_mol"]))
+    require(len(energies) == n, "energy census")
+    kept, assignment = bc.cluster(m, [(e, i) for i, e in enumerate(energies)])
+    low = kept[0][0]
+    expected = [dict(id=i, relative_kcal_mol=e-low, count=count)
+                for e, i, count in kept if e-low <= 3]
+    require(sha(stages["clusters"]) == sha([assignment[i] for i in range(n)]) and
+            sha(stages["retained"]) == sha(expected), "cluster or retention drift")
+
+
+def verify_report(report, spec_bytes, inventory):
+    require(report["schema"] == "espmap.basin-coordinates/2" and report["claims_allowed"] is False
+            and report["level"] == "regenerated" and study.digest(spec_bytes) == report["spec_sha256"]
+            and report["inventory_sha256"] == sha(inventory)
+            and inventory["result"]["level"] == "inventory_only", "coordinate provenance")
+    plan = study.read(spec_bytes)
+    original = inventory["result"]
+    n = plan["draws"]
+    require(type(n) is int and 1 <= n <= 100 and set(plan["ligands"]) == set(original["ligands"])
+            and len(report["groups"]) == len(original["groups"]), "inventory census")
+    failed = False
+    seen = set()
+    for g, ref in zip(report["groups"], original["groups"]):
+        key = (ref["ligand_id"], ref["seed"])
+        attr = ref["attrition"]
+        require(key not in seen and type(key[1]) is int and 0 <= key[1] < 2**31
+                and ref["generator_version"] == report["rdkit_version"]
+                and attr["status"] == "reconciled" and attr["mmff_failed"] == attr["cip_failed"] == 0
+                and ref["embedded"] == len(g["minima"]) == n, "inventory drift")
+        seen.add(key)
+        case = plan["ligands"][key[0]]
+        m = bc.molecule(case, original["ligands"][key[0]])
+        restore(m, [x["xyz_angstrom"] for x in g["minima"]])
+        opt = [(study.number(x["kcal_mol"]), i) for i, x in enumerate(g["minima"])]
+        rebuilt = bc.summarize(ref, case, m, opt)
+        require(sha(g) == sha(rebuilt), "geometry drift or inconsistent group")
+        failed |= bool(rebuilt["discrepancies"])
+    require(report["status"] == ("quarantined" if failed else "summary_consistent"), "status drift")
+
+
 def square(a, b, left, right):
     raw = [unpack(x, "draws") for x in (a, b)]
     rows = [unpack(x, "cross-row") for x in (left, right)]
@@ -125,6 +174,8 @@ def square(a, b, left, right):
                     "stage census")
             require(cell["input_sha256"] == sha(x) and stages["raw"] == x["raw"] and
                     {k: sha(v) for k, v in stages.items()} == cell["hashes"], "stage drift")
+            verify_cell(x["contract"], stages)
+
     def contrast(x, y):
         e, f = x["stages"]["kcal_mol"], y["stages"]["kcal_mol"]
         require(len(e) == len(f) == raw[0]["contract"]["draws"], "energy census")
@@ -212,9 +263,8 @@ def occupancy(rows):
     return dict(seeds=seeds, coverage=result, leave_one_seed_out=holdouts)
 
 
-def union(report, spec_bytes, ligand):
-    require(report["schema"] == "espmap.basin-coordinates/1" and report["claims_allowed"] is False
-            and study.digest(spec_bytes) == report["spec_sha256"], "coordinate provenance")
+def union(report, spec_bytes, ligand, inventory):
+    verify_report(report, spec_bytes, inventory)
     decoded = study.read(spec_bytes)
     spec = decoded["ligands"][ligand]
     m = bc.molecule(spec)
@@ -252,6 +302,130 @@ def union(report, spec_bytes, ligand):
                                         [x for x in rows if x["seed"] == g["seed"]])) for g in groups]))
 
 
+def circular_delta(a, b):
+    return (b-a+180) % 360-180
+
+
+def paired_geometry(m, heavy, i, j):
+    rms, _, pairs = rdMolAlign.GetBestAlignmentTransform(m, m, i, j, numThreads=1)
+    mapping = dict(pairs)
+    torsions = {}
+    for key, ref in rotamers(m, i).items():
+        atoms = [mapping[k] for k in ref["indices"]]
+        other = study.number(rdMolTransforms.GetDihedralDeg(m.GetConformer(j), *atoms))
+        torsions[key] = dict(indices=ref["indices"], mapped=atoms, degrees=ref["degrees"],
+                             other_degrees=other, delta=circular_delta(ref["degrees"], other))
+    scaffold = rdMolAlign.GetBestAlignmentTransform(heavy, heavy, i, j, numThreads=1)[0]
+    return dict(all_atom=rms, heavy=scaffold, hydroxyls=torsions,
+                same_scaffold=scaffold < .25, same_all_atom=rms < .25)
+
+
+def scan(a, b):
+    """Exchange one independently optimized draw at a time. Recluster every hybrid."""
+    from functools import lru_cache
+
+    local = row(a, b)
+    contract = local["payload"]["contract"]
+    n = contract["draws"]
+    m = bc.molecule(contract["case"])
+    energies = []
+    cells = local["payload"]["cells"]
+    for cell in cells:
+        stages = cell["stages"]
+        restore(m, stages["minimized"]["xyz_angstrom"])
+        energies.extend(stages["kcal_mol"])
+    heavy = Chem.RemoveHs(m)
+
+    @lru_cache(maxsize=None)
+    def rms(i, j):
+        return rdMolAlign.GetBestAlignmentTransform(m, m, i, j, numThreads=1)[0]
+
+    def retained(offset, swap=None, cutoff=.25):
+        ids = [i + (n-offset if i == swap else offset) for i in range(n)]
+        ids.sort(key=energies.__getitem__)
+        representatives = {}
+        for i in ids:
+            if energies[i]-energies[ids[0]] > 3:
+                break
+            hit = next((j for j in representatives if rms(i, j) < cutoff), i)
+            representatives[hit] = representatives.get(hit, 0)+1
+        return representatives
+
+    directions = []
+    for offset, cell in zip((0, n), cells):
+        base = retained(offset)
+        require([(i % n, count) for i, count in base.items()] ==
+                [(x["id"], x["count"]) for x in cell["stages"]["retained"]], "clustering mismatch")
+        counts = [len(retained(offset, i)) for i in range(n)]
+        impact = [i for i, v in enumerate(counts) if v != len(base)]
+        # Bound CPU cost. Confirm the first hit per direction by actual raw substitution.
+        confirmed = []
+        for i in impact[:1]:
+            xyz = list(cells[offset//n]["stages"]["raw"]["xyz_angstrom"])
+            xyz[i] = cells[1-offset//n]["stages"]["raw"]["xyz_angstrom"][i]
+            hybrid = bc.molecule(contract["case"])
+            restore(hybrid, xyz)
+            result = minimize(dict(contract=contract, raw=frame(hybrid, range(n))))["stages"]["retained"]
+            require([(x["id"], x["count"]) for x in result] ==
+                    [(j % n, count) for j, count in retained(offset, i).items()], "raw swap mismatch")
+            confirmed.append(dict(draw=i, retained=result))
+        matches = []
+        incoming = retained(n-offset)
+        for i, count in incoming.items():
+            candidates = [dict(target=j % n, **paired_geometry(m, heavy, i, j)) for j in base]
+            matches.append(dict(source=i % n, count=count, nearest_all=min(candidates, key=lambda x: x["all_atom"]),
+                                nearest_heavy=min(candidates, key=lambda x: x["heavy"])))
+        directions.append(dict(base_count=len(base), swapped_counts=counts, count_changing_draws=impact,
+                               thresholds=[dict(angstrom=t, count=len(retained(offset, cutoff=t)))
+                                           for t in (.20, .225, .25, .275, .30)],
+                               incoming=matches, raw_confirmations=confirmed))
+    return seal("draw-scan", dict(inputs=[a["sha256"], b["sha256"]], row_sha256=local["sha256"],
+                                  environment=local["payload"]["environment"], directions=directions))
+
+
+def scale_ranges(controls, masses):
+    return {weight: {site: {rule: mass*span for rule, span in values.items()}
+                     for site, values in controls["ranges_kcal_mol"].items()}
+            for weight, mass in masses.items()}
+
+
+def risk(record, plan, data):
+    """Conditional omission bounds under archived within-site ranges."""
+    controls = jackknife(plan, data)["payload"]
+    if record["schema"] == "espmap.draw-scan/1":
+        scan_data = unpack(record, "draw-scan")
+        effects = []
+        for index, direction in enumerate(scan_data["directions"]):
+            incoming = direction["incoming"]
+            require(incoming and all(type(x["count"]) is int and x["count"] > 0 for x in incoming),
+                    "incoming census")
+            total = sum(x["count"] for x in incoming)
+            for x in incoming:
+                if len(incoming) > 1 and x["nearest_all"]["all_atom"] >= .25:
+                    masses = dict(equal_basin=1/len(incoming), draw_weighted=x["count"]/total)
+                    effects.append(dict(direction=index, source=x["source"], lost_mass=masses,
+                                        conditional_bounds_kcal_mol=scale_ranges(controls, masses)))
+        return seal("unmatched-scenario", dict(scan_sha256=record["sha256"], effects=effects,
+                    manifest_sha256=controls["manifest_sha256"],
+                    assumption="Delete one unmatched source basin, keep other source weights proportional"))
+    payload = unpack(record, "basin-union")
+    require(payload["input_status"] in ("summary_consistent", "quarantined"), "invalid status")
+    rows = payload["members"]
+    expected = [dict(seed=s, **sensitivity([x for x in rows if x["seed"] == s]))
+                for s in sorted({x["seed"] for x in rows})]
+    require(sha(expected) == sha(payload["stability"]), "omission drift")
+    effects = []
+    for g in payload["stability"]:
+        for drop in g["omissions"]:
+            masses = drop["lost_mass"]
+            bounds = None if masses is None else scale_ranges(controls, masses)
+            effects.append(dict(seed=g["seed"], basin=drop["basin"], lost_mass=masses,
+                                conditional_bounds_kcal_mol=bounds))
+    return seal("omission-scenario", dict(union_sha256=record["sha256"], input_status=payload["input_status"],
+                                          manifest_sha256=controls["manifest_sha256"], effects=effects,
+                                          assumption="Site contrasts bounded by archived control ranges only"))
+
+
 def jackknife(plan, data):
     """Omit one archived conformer at a time, without rerunning any chemistry."""
     require(plan["kind"] == "partition", "expected archived controls")
@@ -259,16 +433,17 @@ def jackknife(plan, data):
     rows = [study.read(line) for line in data.splitlines() if line.strip()]
     group = [r for r in rows if r["part"] == "c18"]
     sites = result["all_conformers"]["sites"]
-    shifts = {}
+    shifts, ranges = {}, {}
     for label in sites:
-        shifts[label] = {}
+        shifts[label], ranges[label] = {}, {}
         for rule in study.RULES:
             vals = [r["sites"][rule][label]["V_area_mean"] for r in group]
+            ranges[label][rule] = max(vals)-min(vals)
             full = fmean(vals)
             shifts[label][rule] = {str(r["conf_id"]): fmean(vals[:i]+vals[i+1:])-full
                                    for i, r in enumerate(group)}
     return seal("site-omission", dict(manifest_sha256=sha(plan), sources=build()["sources"],
-                                      equal_weight_delta_kcal_mol=shifts,
+                                      equal_weight_delta_kcal_mol=shifts, ranges_kcal_mol=ranges,
                                       excluded=result["all_conformers"]["excluded"]))
 
 
@@ -276,7 +451,7 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     sub = cli.add_subparsers(dest="command", required=True)
     for cmd, names in (("capture", "spec ligand seed"), ("row", "a b"),
-                       ("square", "a b left right"), ("jackknife", "plan data"), ("union", "report pin spec ligand")):
+                       ("square", "a b left right"), ("scan", "a b"), ("risk", "record plan data"), ("jackknife", "plan data"), ("union", "report pin spec ligand inventory inventory_pin")):
         parser = sub.add_parser(cmd)
         for field in names.split():
             parser.add_argument(field)
@@ -291,9 +466,15 @@ def main():
     elif args.command == "union":
         raw = Path(args.report).read_bytes()
         require(study.digest(raw) == args.pin, "untrusted report")
-        output = union(study.read(raw), Path(args.spec).read_bytes(), args.ligand)
+        original = Path(args.inventory).read_bytes()
+        require(study.digest(original) == args.inventory_pin, "untrusted inventory")
+        output = union(study.read(raw), Path(args.spec).read_bytes(), args.ligand, study.read(original))
     elif args.command == "jackknife":
         output = jackknife(load(args.plan), Path(args.data).read_bytes())
+    elif args.command == "risk":
+        output = risk(load(args.record), load(args.plan), Path(args.data).read_bytes())
+    elif args.command == "scan":
+        output = scan(load(args.a), load(args.b))
     elif args.command == "row":
         output = row(load(args.a), load(args.b))
     else:

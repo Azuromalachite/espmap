@@ -177,7 +177,10 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 "$A" bench/basin_audit.py row a.json b.json left.json
 "$B" bench/basin_audit.py row a.json b.json right.json
 "$A" bench/basin_audit.py square a.json b.json left.json right.json square.json
-"$A" bench/basin_audit.py union coordinates.json "$REPORT_SHA256" spec.json L union.json
+"$A" bench/basin_audit.py union coordinates.json "$REPORT_SHA256" spec.json L inventory.json "$INVENTORY_SHA256" union.json
+"$A" bench/basin_audit.py scan a.json b.json scan.json
+"$A" bench/basin_audit.py risk scan.json bench/studies/partition.json bench/site_partition.jsonl unmatched.json
+"$A" bench/basin_audit.py risk union.json bench/studies/partition.json bench/site_partition.jsonl omissions.json
 "$A" bench/basin_audit.py jackknife bench/studies/partition.json bench/site_partition.jsonl shifts.json
 "$A" -m unittest discover -s tests -p 'test_basin*.py'
 ```
@@ -203,3 +206,37 @@ effects under equal and draw weights. These counts describe windowed sampling,
 not thermodynamic populations. The separate jackknife measures changes in
 equal-weight site means on archived controls only. It cannot estimate site
 values for an unmeasured conformer.
+
+### Reconstructing and challenging a replay
+
+Regenerate coordinate reports in a fresh directory with this checkout.
+Version 2 stores every minimized draw and its absolute energy before
+alignment. Keep version 1 receipts for comparison. Union requires version 2
+and a separately pinned inventory from study replay. Set INVENTORY_SHA256
+and REPORT_SHA256 to independently recorded SHA-256 values for the exact
+file bytes. Run union on the originating build. It reconstructs groups,
+retained weights, discrepancy lists and quarantine from all minima and the
+ordered inventory. Square also rebuilds assignments and retention locally.
+A disagreement near a numerical boundary requires investigation. These
+checks cannot certify the physical origin of supplied coordinates or energies.
+
+Scan uses one local minimizer for both captures. In each direction, it
+reclusters after exchanging each same-index minimum individually, holding
+the other draws fixed. It confirms the first count-changing index per
+direction by swapping the raw coordinates and repeating minimization.
+Indices start at zero. An unchanged count can hide different membership.
+The 0.20 to 0.30 Å sweep is descriptive. The protocol still uses strict
+all-atom RMSD below 0.25 Å. Each incoming representative has separate
+nearest all-atom and heavy-atom matches. Hydroxyl differences use the
+all-atom alignment permutation for that pair and wrap to [-180, 180)
+degrees. Equivalent symmetry mappings can tie.
+
+Risk accepts a verified union or a scan. Scan scenarios omit one unmatched
+incoming basin at a time from its own retained ensemble. Singletons with
+no remaining ensemble have no defined omission mean. If the omitted site
+value and the remaining weighted mean differ by at most R, removing mass
+w and renormalizing shifts the mean by at most w times R. For illustration
+use the archived control range at each site under each partition separately.
+These are conditional stress tests. Control site labels belong to the
+control molecule. No transfer of site identity, guaranteed range, measured
+potential for the new geometry or joint bound on reweighting is implied.

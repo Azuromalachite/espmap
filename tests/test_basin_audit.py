@@ -85,23 +85,100 @@ class Audit(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "non-transitive"):
                 audit.partition(m)
 
-    def test_union_and_stereo(self):
-        spec = audit.study.stable(PLAN)
-        groups = []
+    def test_semantic_reseal(self):
+        for name, bad in (("retained", []), ("clusters", [-1, -1]),
+                          ("minimized", dict(xyz_angstrom=[], f64le_sha256="bad"))):
+            row = copy.deepcopy(self.left["payload"])
+            cell = row["cells"][0]
+            cell["stages"][name] = bad
+            cell["hashes"][name] = audit.sha(bad)
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                audit.square(self.a, self.b, audit.seal("cross-row", row), self.right)
+
+    def test_scan(self):
+        result = audit.scan(self.a, self.b)["payload"]
+        for direction in result["directions"]:
+            self.assertEqual(direction["count_changing_draws"], [])
+            self.assertEqual(direction["thresholds"][2]["count"], direction["base_count"])
+            self.assertAlmostEqual(direction["incoming"][0]["nearest_all"]["all_atom"], 0., places=5)
+        self.assertEqual(audit.circular_delta(179, -179), 2)
+        self.assertEqual(audit.circular_delta(-179, 179), -2)
+
+    def sample(self):
+        raw = audit.study.stable(dict(PLAN, draws=1))
+        refs, groups = [], []
+        identity = dict(inchi_key="BTANRVKWQNVYAZ-BYPYZUCNSA-N", formal_charge=0)
         for seed in (42, 43):
-            g = dict(seed=seed, ligand_id="L", embedded=2, basins=[],
+            g = dict(seed=seed, ligand_id="L", embedded=1, basins=[],
                      generator_version=audit.rdBase.rdkitVersion,
                      attrition=dict(status="reconciled", mmff_failed=0, cip_failed=0, outside_basins=0))
-            identity = dict(inchi_key="BTANRVKWQNVYAZ-BYPYZUCNSA-N", formal_charge=0)
-            groups.append(audit.bc.generate(g, identity, SPEC, 2))
-        report = dict(schema="espmap.basin-coordinates/1", claims_allowed=False, groups=groups,
-                      spec_sha256=audit.study.digest(spec), status="quarantined")
-        result = audit.union(report, spec, "L")["payload"]
+            refs.append(g)
+            groups.append(audit.bc.generate(g, identity, SPEC, 1))
+        inventory = dict(result=dict(groups=refs, ligands={"L": identity}, level="inventory_only"))
+        report = dict(schema="espmap.basin-coordinates/2", claims_allowed=False, groups=groups,
+                      level="regenerated", rdkit_version=audit.rdBase.rdkitVersion,
+                      inventory_sha256=audit.sha(inventory),
+                      spec_sha256=audit.study.digest(raw), status="quarantined")
+        return report, raw, inventory
+
+    def test_union_and_stereo(self):
+        report, spec, inventory = self.sample()
+        result = audit.union(report, spec, "L", inventory)["payload"]
         self.assertEqual(result["input_status"], "quarantined")
         self.assertTrue(all("4" in x["hydroxyls"] for x in result["members"]))
-        groups[0]["conformers"][0]["geometry"]["xyz_angstrom"][0][0] += 1
+        report["groups"][0]["conformers"][0]["geometry"]["xyz_angstrom"][0][0] += 1
         with self.assertRaisesRegex(ValueError, "geometry drift"):
-            audit.union(report, spec, "L")
+            audit.union(report, spec, "L", inventory)
+
+    def test_inventory_and_quarantine(self):
+        original, spec, inventory = self.sample()
+        for field in ("status", "missing", "source_id", "seed", "total_basins", "embeddings",
+                      "inventory_sha256", "discrepancies", "minima"):
+            report = copy.deepcopy(original)
+            group = report["groups"][0]
+            if field == "status":
+                report[field] = "summary_consistent"
+            elif field == "missing":
+                report["groups"].pop()
+            elif field in ("source_id", "embeddings"):
+                group["conformers"][0][field] = 999
+            elif field == "inventory_sha256":
+                report[field] = "wrong"
+            elif field in ("minima", "discrepancies"):
+                group[field] = []
+            else:
+                group[field] = -1
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                audit.union(report, spec, "L", inventory)
+
+    def test_conditional_bounds(self):
+        rows = [dict(seed=42, state="axial", embeddings=1, basin=0),
+                dict(seed=42, state="equatorial", embeddings=3, basin=1)]
+        payload = dict(input_status="quarantined", members=rows,
+                       stability=[dict(seed=42, **audit.sensitivity(rows))])
+        data = (ROOT/"bench/site_partition.jsonl").read_bytes()
+        plan = audit.study.read((ROOT/"bench/studies/partition.json").read_bytes())
+        result = audit.risk(audit.seal("basin-union", payload), plan, data)
+        self.assertFalse(result["claims_allowed"])
+        effects = result["payload"]["effects"]
+        bounds = effects[0]["conditional_bounds_kcal_mol"]
+        self.assertEqual(len(bounds["equal_basin"]), 22)
+        for site, rules in bounds["equal_basin"].items():
+            for rule, value in rules.items():
+                self.assertAlmostEqual(value, 2*bounds["draw_weighted"][site][rule])
+        payload["stability"][0]["omissions"][0]["lost_mass"]["equal_basin"] = 0
+        with self.assertRaisesRegex(ValueError, "omission drift"):
+            audit.risk(audit.seal("basin-union", payload), plan, data)
+
+    def test_unmatched_scenario(self):
+        incoming = [dict(source=0, count=1, nearest_all=dict(all_atom=.25)),
+                    dict(source=1, count=9, nearest_all=dict(all_atom=.1))]
+        record = audit.seal("draw-scan", dict(directions=[dict(incoming=incoming)]))
+        data = (ROOT/"bench/site_partition.jsonl").read_bytes()
+        plan = audit.study.read((ROOT/"bench/studies/partition.json").read_bytes())
+        effects = audit.risk(record, plan, data)["payload"]["effects"]
+        self.assertEqual(len(effects), 1)
+        self.assertEqual(effects[0]["lost_mass"], dict(equal_basin=.5, draw_weighted=.1))
 
     def test_existing_site_omission(self):
         data = (ROOT/"bench/site_partition.jsonl").read_bytes()
