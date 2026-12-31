@@ -57,7 +57,12 @@ def atom_terms(rows, weights):
             terms.append([(p+q)*(a["mean"]-b["mean"])/2, (p-q)*(a["mean"]+b["mean"])/2])
         results.append(terms)
     by_atom = -np.tensordot(weights[1:], np.array(results), axes=1)
-    return dict(mean_and_area_by_atom=by_atom.tolist(), cancellation=cancellation(by_atom.ravel().tolist()))
+    # Individual area terms depend on the potential zero. Sum them before
+    # taking absolute values so the primary cancellation statistic does not.
+    grouped = [*by_atom[:, 0].tolist(), float(by_atom[:, 1].sum())]
+    return dict(mean_and_area_by_atom=by_atom.tolist(), means_then_area_mix=grouped,
+                cancellation=cancellation(grouped),
+                offset_sensitive_split=cancellation(by_atom.ravel().tolist()))
 
 
 def assess(reports, epsilon, modes=()):
