@@ -329,16 +329,19 @@ def test_a_ring_trans_bond_is_left_open_whatever_its_cip_label(smiles):
     assert any("trans double bond" in k for k, _ in em.stereo_left_open(Chem.MolFromSmiles(smiles)))
 
 
-def test_the_ring_reading_agrees_with_an_embedded_geometry():
+def test_the_ring_reading_agrees_with_verified_3d_geometries():
     """Truth from 3D, as in Arrowfield's probe: the in-ring C-C=C-C torsion."""
     from rdkit.Chem import rdMolTransforms
-    # RDKit 2026.09.2, AddHs then _embed_and_minimise(m, 8, 7), lowest
-    # converged energy, RemoveHs, heavy atom coordinates in angstrom at 7 decimals.
-    # Embedding strained trans rings can fail altogether on other toolkit versions.
-    xyz = json.loads((_DIR / "ring_torsions.json").read_text(encoding="utf8"))
-    cases = ("Cl/C1=C/CCCCCC1", "Cl/C1=C\\CCCCCC1", "C/C1=C/CCCCCC1",
-                   "C/C1=C\\CCCCCC1", "O/C1=C/CCCCCC1", "C1CC/C=C/CCC1", "C/C1=C(C)\\CCCCCC1",
-                   "C/C1=C(C)/CCCCCC1")
+    # Frozen heavy-atom coordinates (Angstrom, 7 decimals) from converged
+    # ETKDGv3/MMFF94s embeddings: live embedding of strained trans-cyclooctenes
+    # can fail depending on RDKit version, while re-assigning stereo from 3D
+    # verifies each geometry against the live toolkit before checking torsions.
+    xyz = json.loads((_DIR / "ring_torsions.json").read_text(encoding="utf-8"))
+    cases = (
+        "Cl/C1=C/CCCCCC1", "Cl/C1=C\\CCCCCC1", "C/C1=C/CCCCCC1",
+        "C/C1=C\\CCCCCC1", "O/C1=C/CCCCCC1", "C1CC/C=C/CCC1",
+        "C/C1=C(C)\\CCCCCC1", "C/C1=C(C)/CCCCCC1",
+    )
     assert set(xyz) == set(cases)
     for smiles in cases:
         m = Chem.MolFromSmiles(smiles)
@@ -357,6 +360,19 @@ def test_the_ring_reading_agrees_with_an_embedded_geometry():
         assert np.isfinite(torsion) and abs(abs(torsion) - 90) > 20, smiles
         predicted = bool(em.small_ring_trans_bonds(Chem.MolFromSmiles(smiles)))
         assert predicted == (abs(torsion) > 90), (smiles, torsion)
+
+
+@pytest.mark.parametrize("smiles", ["Cl/C1=C/CCCCCC1", "C1CC/C=C\\CCC1"])
+def test_live_embed_and_minimise_agrees_on_unstrained_cis_cyclooctene(smiles):
+    """Keep live _embed_and_minimise coverage on unstrained cis-cyclooctenes."""
+    from rdkit.Chem import rdMolTransforms
+    m = Chem.AddHs(Chem.MolFromSmiles(smiles))
+    cid, *_ = em._embed_and_minimise(m, 4, 7)
+    b = next(x for x in m.GetBonds() if x.GetBondType() == Chem.BondType.DOUBLE)
+    _, quad = em._ring_neighbours(m, b)
+    torsion = abs(rdMolTransforms.GetDihedralDeg(m.GetConformer(cid), *quad))
+    assert torsion < 45
+    assert not em.small_ring_trans_bonds(Chem.MolFromSmiles(smiles))
 
 
 # --- review 6 S12-S14 ------------------------------------------------------------
