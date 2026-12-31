@@ -116,7 +116,9 @@ class Audit(unittest.TestCase):
             groups.append(audit.bc.generate(g, identity, SPEC, 1))
         inventory = dict(result=dict(groups=refs, ligands={"L": identity}, level="inventory_only"))
         report = dict(schema="espmap.basin-coordinates/2", claims_allowed=False, groups=groups,
-                      level="regenerated", rdkit_version=audit.rdBase.rdkitVersion,
+                      level="regenerated", rdkit_build=audit.rdBase.rdkitBuild,
+                      implementation_sha256=audit.study.digest(Path(audit.bc.__file__).read_bytes()),
+                      rdkit_version=audit.rdBase.rdkitVersion,
                       inventory_sha256=audit.sha(inventory),
                       spec_sha256=audit.study.digest(raw), status="quarantined")
         return report, raw, inventory
@@ -151,34 +153,138 @@ class Audit(unittest.TestCase):
             with self.subTest(field=field), self.assertRaises(ValueError):
                 audit.union(report, spec, "L", inventory)
 
+    def scenario(self):
+        report, spec, inventory = self.sample()
+        return audit.union(report, spec, "L", inventory)["payload"]
+
     def test_conditional_bounds(self):
-        rows = [dict(seed=42, state="axial", embeddings=1, basin=0),
-                dict(seed=42, state="equatorial", embeddings=3, basin=1)]
-        payload = dict(input_status="quarantined", members=rows,
-                       stability=[dict(seed=42, **audit.sensitivity(rows))])
+        rows = [dict(seed=seed, state="axial", embeddings=count, basin=i, heavy_basin=0, source_id=i)
+                for seed, counts in [(42, [1, 3]), (43, [3, 1])] for i, count in enumerate(counts)]
+        payload = dict(input_status="quarantined", members=rows, draws=4, all_atom=2, heavy_atom=1,
+                       coverage=audit.occupancy(rows), seed_tv=audit.seed_tv(rows),
+                       stability=[dict(seed=seed, **audit.sensitivity([x for x in rows if x["seed"] == seed]))
+                                  for seed in (42, 43)])
         data = (ROOT/"bench/site_partition.jsonl").read_bytes()
         plan = audit.study.read((ROOT/"bench/studies/partition.json").read_bytes())
         result = audit.risk(audit.seal("basin-union", payload), plan, data)
         self.assertFalse(result["claims_allowed"])
+        fine, coarse = result["payload"]["joint"]
+        self.assertEqual(fine["tv"], dict(draw_weighted=.5, equal_basin=0))
+        self.assertEqual(coarse["tv"]["draw_weighted"], 0)
         effects = result["payload"]["effects"]
         bounds = effects[0]["conditional_bounds_kcal_mol"]
         self.assertEqual(len(bounds["equal_basin"]), 22)
         for site, rules in bounds["equal_basin"].items():
             for rule, value in rules.items():
+                self.assertAlmostEqual(value, fine["conditional_bounds_kcal_mol"]["draw_weighted"][site][rule])
                 self.assertAlmostEqual(value, 2*bounds["draw_weighted"][site][rule])
         payload["stability"][0]["omissions"][0]["lost_mass"]["equal_basin"] = 0
         with self.assertRaisesRegex(ValueError, "omission drift"):
             audit.risk(audit.seal("basin-union", payload), plan, data)
 
-    def test_unmatched_scenario(self):
-        incoming = [dict(source=0, count=1, nearest_all=dict(all_atom=.25)),
-                    dict(source=1, count=9, nearest_all=dict(all_atom=.1))]
-        record = audit.seal("draw-scan", dict(directions=[dict(incoming=incoming)]))
+    def challenge(self, kind, payload):
         data = (ROOT/"bench/site_partition.jsonl").read_bytes()
         plan = audit.study.read((ROOT/"bench/studies/partition.json").read_bytes())
-        effects = audit.risk(record, plan, data)["payload"]["effects"]
-        self.assertEqual(len(effects), 1)
-        self.assertEqual(effects[0]["lost_mass"], dict(equal_basin=.5, draw_weighted=.1))
+        return audit.risk(audit.seal(kind, payload), plan, data)["payload"]
+
+    def test_scan_census(self):
+        original = audit.scan(self.a, self.b)["payload"]
+        self.assertFalse(self.challenge("draw-scan", original)["effects"])
+        for what in ("empty", "duplicate", "overflow", "distance", "target", "bool"):
+            payload = copy.deepcopy(original)
+            incoming = payload["directions"][0]["incoming"]
+            if what == "empty":
+                payload["directions"] = []
+            elif what == "duplicate":
+                incoming.append(incoming[0])
+            elif what == "overflow":
+                incoming[0]["count"] = 999
+            elif what == "distance":
+                incoming[0]["nearest_all"]["all_atom"] = -1
+            elif what == "target":
+                incoming[0]["nearest_heavy"]["target"] = 99
+            else:
+                incoming[0]["source"] = False
+            with self.subTest(what=what), self.assertRaises(ValueError):
+                self.challenge("draw-scan", payload)
+
+    def test_unmatched_scenario(self):
+        def match(rms):
+            return dict(target=0, all_atom=rms, heavy=0., same_all_atom=rms < .25, same_scaffold=True)
+
+        def entry(i, count, rms):
+            return dict(source=i, count=count, nearest_all=match(rms), nearest_heavy=match(rms))
+
+        dirs = [dict(incoming=[entry(0, 9, .1), entry(1, 1, .25)], base_count=1, swapped_counts=[1]*10),
+                dict(incoming=[entry(0, 10, .1)], base_count=2, swapped_counts=[2]*10)]
+        for i, d in enumerate(dirs):
+            d["base_members"] = [dict(source=x["source"], count=x["count"]) for x in dirs[1-i]["incoming"]]
+            d["count_changing_draws"] = []
+        result = self.challenge("draw-scan", dict(directions=dirs))
+        self.assertEqual(len(result["effects"]), 1)
+        self.assertEqual(result["effects"][0]["lost_mass"], dict(equal_basin=.5, draw_weighted=.1))
+
+    def test_member_guards(self):
+        original = self.scenario()
+        for key, value in (("embeddings", -1), ("embeddings", True), ("embeddings", 2),
+                           ("source_id", -1), ("state", "other"), ("heavy_basin", 99)):
+            payload = copy.deepcopy(original)
+            payload["members"][0][key] = value
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                self.challenge("basin-union", payload)
+        original["seed_tv"][0]["basin"]["tv"]["draw_weighted"] = 2.
+        with self.assertRaisesRegex(ValueError, "TV drift"):
+            self.challenge("basin-union", original)
+
+    def test_energy_chiral_lineage(self):
+        contract = self.a["payload"]["contract"]
+        original = self.left["payload"]["cells"][0]["stages"]
+        for defect in ("energy", "stereocentre", "lineage"):
+            stages = copy.deepcopy(original)
+            if defect == "energy":
+                stages["kcal_mol"][-1] += .5
+            elif defect == "stereocentre":
+                xyz = stages["minimized"]["xyz_angstrom"]
+                for point in xyz[-1]:
+                    point[0] *= -1
+                m = audit.bc.molecule(SPEC)
+                audit.restore(m, xyz)
+                stages["minimized"] = audit.frame(m, range(2))
+            else:
+                stages["raw"] = stages["minimized"]
+            with self.subTest(defect=defect), self.assertRaisesRegex(ValueError, defect):
+                audit.verify_cell(contract, stages)
+
+    def test_report_energy(self):
+        report, spec, inventory = self.sample()
+        report["groups"][0]["minima"][0]["kcal_mol"] += .5
+        with self.assertRaisesRegex(ValueError, "energy drift"):
+            audit.verify_report(report, spec, inventory)
+
+    def test_shift_and_bound(self):
+        delta = audit.distribution_change({0: 15, 1: 85}, {0: 14, 1: 85, 2: 1})
+        self.assertEqual(delta["tv"]["draw_weighted"], .01)
+        self.assertAlmostEqual(delta["tv"]["equal_basin"], 1/3)
+        from itertools import product
+        for field, weight in (("draw", "draw_weighted"), ("equal", "equal_basin")):
+            extremum = max(abs(sum(x[field]*v for x, v in zip(delta["changes"], values)))
+                           for values in product((-2., 3.), repeat=3))
+            self.assertAlmostEqual(extremum, 5*delta["tv"][weight])
+
+    def test_rescue(self):
+        with self.assertRaisesRegex(ValueError, "incompatible rescue"):
+            audit.rescue(self.a, self.b, 0)
+        donor = audit.capture(PLAN, "L", 41)
+        out = audit.rescue(self.a, donor, 0)
+        self.assertFalse(out["claims_allowed"])
+        self.assertEqual(out["payload"]["seeds"], [42, 41])
+        self.assertTrue(out["payload"]["trials"])
+        for trial in out["payload"]["trials"]:
+            self.assertFalse(trial["nearest"]["same_all_atom"])
+            self.assertAlmostEqual(sum(x["draw"] for x in trial["transfer"]["changes"]), 0.)
+        stages = self.left["payload"]["cells"][0]["stages"]
+        identity = audit.transfer(SPEC, stages, stages)
+        self.assertEqual(identity["tv"]["draw_weighted"], 0.)
 
     def test_existing_site_omission(self):
         data = (ROOT/"bench/site_partition.jsonl").read_bytes()

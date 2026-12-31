@@ -1,5 +1,7 @@
 """Diagnostic coordinate experiments. No prediction, SCF or replacement of archived weights."""
 import argparse
+from itertools import combinations
+from fractions import Fraction
 import os
 import platform
 from statistics import fmean
@@ -111,7 +113,23 @@ def row(a, b):
                                   cells=[minimize(x) for x in inputs]))
 
 
-def verify_cell(contract, stages):
+def verify_minima(m, case, energies):
+    """Check saved coordinates before alignment. MMFF alone cannot detect a mirror."""
+    props = AllChem.MMFFGetMoleculeProperties(m, mmffVariant="MMFF94s")
+    require(props is not None, "missing MMFF parameters")
+    probe = Chem.Mol(m)
+    for i, energy in enumerate(energies):
+        Chem.RemoveStereochemistry(probe)
+        Chem.AssignStereochemistryFrom3D(probe, confId=i)
+        center = probe.GetAtomWithIdx(case["center"])
+        require(center.HasProp("_CIPCode") and center.GetProp("_CIPCode") == case["cip"],
+                f"wrong stereocentre at draw {i}")
+        ff = AllChem.MMFFGetMoleculeForceField(m, props, confId=i)
+        require(ff is not None and abs(ff.CalcEnergy()-energy) <= 1e-6,
+                f"MMFF94s energy drift at draw {i}")
+
+
+def verify_cell(contract, stages, *, local=True):
     """Reconstruct cluster membership and retention independently of stage digests."""
     n = contract["draws"]
     require(type(n) is int and 1 <= n <= 100, "invalid draw count")
@@ -121,6 +139,11 @@ def verify_cell(contract, stages):
         require(m.GetNumConformers() == n and frame(m, range(n)) == stages[key], "frame drift")
     energies = list(map(study.number, stages["kcal_mol"]))
     require(len(energies) == n, "energy census")
+    verify_minima(m, contract["case"], energies)
+    if local:
+        replay = minimize(dict(contract=contract, raw=stages["raw"]))["stages"]
+        require(sha(replay["minimized"]) == sha(stages["minimized"]) and
+                sha(replay["kcal_mol"]) == sha(energies), "raw-to-minimum lineage drift")
     kept, assignment = bc.cluster(m, [(e, i) for i, e in enumerate(energies)])
     low = kept[0][0]
     expected = [dict(id=i, relative_kcal_mol=e-low, count=count)
@@ -130,6 +153,9 @@ def verify_cell(contract, stages):
 
 
 def verify_report(report, spec_bytes, inventory):
+    require(report["rdkit_build"] == rdBase.rdkitBuild and
+            report["implementation_sha256"] == study.digest(Path(bc.__file__).read_bytes()),
+            "coordinate build drift")
     require(report["schema"] == "espmap.basin-coordinates/2" and report["claims_allowed"] is False
             and report["level"] == "regenerated" and study.digest(spec_bytes) == report["spec_sha256"]
             and report["inventory_sha256"] == sha(inventory)
@@ -153,7 +179,9 @@ def verify_report(report, spec_bytes, inventory):
         m = bc.molecule(case, original["ligands"][key[0]])
         restore(m, [x["xyz_angstrom"] for x in g["minima"]])
         opt = [(study.number(x["kcal_mol"]), i) for i, x in enumerate(g["minima"])]
-        rebuilt = bc.summarize(ref, case, m, opt)
+        verify_minima(m, case, [e for e, _ in opt])
+        # Coordinate reports contain no raw frames. Re-embed on their originating build.
+        rebuilt = bc.generate(ref, original["ligands"][key[0]], case, n)
         require(sha(g) == sha(rebuilt), "geometry drift or inconsistent group")
         failed |= bool(rebuilt["discrepancies"])
     require(report["status"] == ("quarantined" if failed else "summary_consistent"), "status drift")
@@ -165,6 +193,8 @@ def square(a, b, left, right):
     require(len({sha(x["environment"]["binaries"]) for x in raw}) == 2, "duplicate binaries")
     require(raw[0]["environment"]["sources"] == raw[1]["environment"]["sources"], "code drift")
     require(len({sha(x["contract"]) for x in raw+rows}) == 1, "incompatible contracts")
+    here = sha(build()["binaries"])
+    require(any(sha(r["environment"]["binaries"]) == here for r in rows), "run on a row host")
     for i, r in enumerate(rows):
         require(sha(r["environment"]) == sha(raw[i]["environment"]) and len(r["cells"]) == 2,
                 "minimizer environment or shape")
@@ -174,7 +204,8 @@ def square(a, b, left, right):
                     "stage census")
             require(cell["input_sha256"] == sha(x) and stages["raw"] == x["raw"] and
                     {k: sha(v) for k, v in stages.items()} == cell["hashes"], "stage drift")
-            verify_cell(x["contract"], stages)
+            # Each host replays its own two cells exactly. Cross-build optimizers can diverge.
+            verify_cell(x["contract"], stages, local=sha(r["environment"]["binaries"]) == here)
 
     def contrast(x, y):
         e, f = x["stages"]["kcal_mol"], y["stages"]["kcal_mol"]
@@ -295,11 +326,101 @@ def union(report, spec_bytes, ligand, inventory):
         row.update(basin=key, heavy_basin=scaffold)
     require(len(set(zip(labels, heavy))) == len(set(labels)), "ambiguous heavy attribution")
     require(len({(x["seed"], x["basin"]) for x in rows}) == len(rows), "within-seed collision")
-    return seal("basin-union", dict(input_sha256=sha(report), environment=build(), ligand=ligand,
+    return seal("basin-union", dict(draws=decoded["draws"], seed_tv=seed_tv(rows),
+                                    input_sha256=sha(report), environment=build(), ligand=ligand,
                                     input_status=report["status"], members=rows, coverage=occupancy(rows),
                                     all_atom=len(set(labels)), heavy_atom=len(set(heavy)),
                                     stability=[dict(seed=g["seed"], **sensitivity(
                                         [x for x in rows if x["seed"] == g["seed"]])) for g in groups]))
+
+
+def distribution_change(left, right):
+    """Counts by common geometry label. Normalize within each retained ensemble."""
+    keys = sorted(set(left) | set(right))
+    require(left and right and all(type(v) is int and v > 0 for d in (left, right)
+                                  for v in d.values()), "invalid counts")
+    totals = [sum(d.values()) for d in (left, right)]
+    changes = []
+    for k in keys:
+        a, b = left.get(k, 0), right.get(k, 0)
+        changes.append(dict(basin=k, before=a, after=b,
+                            draw=Fraction(b, totals[1])-Fraction(a, totals[0]),
+                            equal=Fraction(int(b > 0), len(right))-Fraction(int(a > 0), len(left))))
+    tv = {name: float(sum(abs(x[field]) for x in changes)/2)
+          for name, field in (("draw_weighted", "draw"), ("equal_basin", "equal"))}
+    return dict(totals=totals, tv=tv, changes=[dict(x, draw=float(x["draw"]), equal=float(x["equal"]))
+                                             for x in changes])
+
+
+def seed_tv(rows):
+    result = []
+    for a, b in combinations(sorted({r["seed"] for r in rows}), 2):
+        pair = dict(seeds=[a, b])
+        for key in ("basin", "heavy_basin"):
+            counts = {a: {}, b: {}}
+            for r in rows:
+                if r["seed"] in counts:
+                    d = counts[r["seed"]]
+                    d[r[key]] = d.get(r[key], 0) + r["embeddings"]
+            pair[key] = distribution_change(counts[a], counts[b])
+        result.append(pair)
+    return result
+
+
+def transfer(case, before, after):
+    """Match representatives geometrically even when the minimum changes identity."""
+    m = bc.molecule(case)
+    groups = []
+    for stages in (before, after):
+        reps = stages["retained"]
+        restore(m, [stages["minimized"]["xyz_angstrom"][x["id"]] for x in reps])
+        groups.append(reps)
+    labels = iter(partition(m))
+    counts, ids = [], []
+    for group in groups:
+        keyed = {next(labels): x for x in group}
+        require(len(keyed) == len(group), "within-ensemble collision")
+        counts.append({k: x["count"] for k, x in keyed.items()})
+        ids.append({k: x["id"] for k, x in keyed.items()})
+    result = distribution_change(*counts)
+    for x in result["changes"]:
+        x["representatives"] = [d.get(x["basin"]) for d in ids]
+    return result
+
+
+def substitute(contract, base, donor, target, source):
+    xyz = list(base["raw"]["xyz_angstrom"])
+    xyz[target] = donor["raw"]["xyz_angstrom"][source]
+    hybrid = bc.molecule(contract["case"])
+    restore(hybrid, xyz)
+    return minimize(dict(contract=contract, raw=frame(hybrid, range(len(xyz)))))["stages"]
+
+
+def rescue(base, donor, target):
+    """Challenge a chosen draw with each unmatched representative from another seed."""
+    a, b = [unpack(x, "draws") for x in (base, donor)]
+    c, d = a["contract"], b["contract"]
+    require(c["seed"] != d["seed"] and sha(dict(c, seed=d["seed"])) == sha(d)
+            and type(target) is int and 0 <= target < c["draws"], "incompatible rescue")
+    left, right = [minimize(x)["stages"] for x in (a, b)]
+    m = bc.molecule(c["case"])
+    for stages in (left, right):
+        restore(m, stages["minimized"]["xyz_angstrom"])
+    heavy = Chem.RemoveHs(m)
+    trials = []
+    for x in right["retained"]:
+        i = x["id"]
+        nearest = min((dict(target=y["id"], **paired_geometry(m, heavy, c["draws"]+i, y["id"]))
+                       for y in left["retained"]), key=lambda v: v["all_atom"])
+        if nearest["same_all_atom"]:
+            continue
+        hybrid = substitute(c, left, right, target, i)
+        require(hybrid["minimized"]["xyz_angstrom"][target] == right["minimized"]["xyz_angstrom"][i],
+                "substitution drift")
+        trials.append(dict(source=i, nearest=nearest, relative_kcal_mol=x["relative_kcal_mol"],
+                           transfer=transfer(c["case"], left, hybrid)))
+    return seal("rescue", dict(inputs=[base["sha256"], donor["sha256"]], target=target,
+                               seeds=[c["seed"], d["seed"]], environment=build(), trials=trials))
 
 
 def circular_delta(a, b):
@@ -361,14 +482,12 @@ def scan(a, b):
         # Bound CPU cost. Confirm the first hit per direction by actual raw substitution.
         confirmed = []
         for i in impact[:1]:
-            xyz = list(cells[offset//n]["stages"]["raw"]["xyz_angstrom"])
-            xyz[i] = cells[1-offset//n]["stages"]["raw"]["xyz_angstrom"][i]
-            hybrid = bc.molecule(contract["case"])
-            restore(hybrid, xyz)
-            result = minimize(dict(contract=contract, raw=frame(hybrid, range(n))))["stages"]["retained"]
+            hybrid = substitute(contract, cell["stages"], cells[1-offset//n]["stages"], i, i)
+            result = hybrid["retained"]
             require([(x["id"], x["count"]) for x in result] ==
                     [(j % n, count) for j, count in retained(offset, i).items()], "raw swap mismatch")
-            confirmed.append(dict(draw=i, retained=result))
+            confirmed.append(dict(draw=i, retained=result,
+                                  transfer=transfer(contract["case"], cell["stages"], hybrid)))
         matches = []
         incoming = retained(n-offset)
         for i, count in incoming.items():
@@ -376,6 +495,7 @@ def scan(a, b):
             matches.append(dict(source=i % n, count=count, nearest_all=min(candidates, key=lambda x: x["all_atom"]),
                                 nearest_heavy=min(candidates, key=lambda x: x["heavy"])))
         directions.append(dict(base_count=len(base), swapped_counts=counts, count_changing_draws=impact,
+                               base_members=[dict(source=i % n, count=v) for i, v in base.items()],
                                thresholds=[dict(angstrom=t, count=len(retained(offset, cutoff=t)))
                                            for t in (.20, .225, .25, .275, .30)],
                                incoming=matches, raw_confirmations=confirmed))
@@ -384,9 +504,64 @@ def scan(a, b):
 
 
 def scale_ranges(controls, masses):
+    require(all(0 <= study.number(w) <= 1 for w in masses.values()), "invalid mass")
     return {weight: {site: {rule: mass*span for rule, span in values.items()}
                      for site, values in controls["ranges_kcal_mol"].items()}
             for weight, mass in masses.items()}
+
+
+def index(value, n):
+    return type(value) is int and 0 <= value < n
+
+
+def validate_scan(payload):
+    directions = payload["directions"]
+    require(isinstance(directions, list) and len(directions) == 2 and
+            all(type(d["base_count"]) is int and isinstance(d["incoming"], list)
+                and isinstance(d["swapped_counts"], list) for d in directions), "direction census")
+    n = len(directions[0]["swapped_counts"])
+    require(1 <= n <= 100, "scan draws")
+    for i, d in enumerate(directions):
+        other = directions[1-i]["incoming"]
+        incoming = d["incoming"]
+        require(incoming and len(other) == d["base_count"] and
+                len(d["swapped_counts"]) == n and
+                len({x["source"] for x in incoming}) == len(incoming) and
+                all(index(x["source"], n) and type(x["count"]) is int and x["count"] > 0
+                    for x in incoming) and sum(x["count"] for x in incoming) <= n, "incoming census")
+        require(sha(d["base_members"]) == sha([dict(source=x["source"], count=x["count"]) for x in other])
+                and all(type(k) is int and 1 <= k <= n for k in d["swapped_counts"])
+                and sha(d["count_changing_draws"]) ==
+                sha([j for j, k in enumerate(d["swapped_counts"]) if k != len(other)]), "scan drift")
+        for x in incoming:
+            for name in ("nearest_all", "nearest_heavy"):
+                match = x[name]
+                require(index(match["target"], n) and match["target"] in {y["source"] for y in other}
+                        and study.number(match["all_atom"]) >= 0 and study.number(match["heavy"]) >= 0
+                        and match["same_all_atom"] is (match["all_atom"] < .25)
+                        and match["same_scaffold"] is (match["heavy"] < .25), "invalid match")
+            require(x["nearest_all"]["all_atom"] <= x["nearest_heavy"]["all_atom"] and
+                    x["nearest_heavy"]["heavy"] <= x["nearest_all"]["heavy"], "nearest drift")
+
+
+def validate_union(payload):
+    rows, n = payload["members"], payload["draws"]
+    require(type(n) is int and 1 <= n <= 100 and rows and
+            all(index(x["seed"], 2**31) and index(x["source_id"], n)
+                and index(x["basin"], len(rows)) and index(x["heavy_basin"], len(rows))
+                and x["state"] in ("axial", "equatorial") and type(x["embeddings"]) is int
+                and x["embeddings"] > 0 for x in rows), "invalid union member")
+    for key, total in (("basin", "all_atom"), ("heavy_basin", "heavy_atom")):
+        labels = {x[key] for x in rows}
+        require(len(labels) == payload[total] and labels == set(range(len(labels))), "label drift")
+    require(len({(x["basin"], x["heavy_basin"]) for x in rows}) == payload["all_atom"],
+            "ambiguous scaffold")
+    for seed in {x["seed"] for x in rows}:
+        group = [x for x in rows if x["seed"] == seed]
+        require(len({x["source_id"] for x in group}) == len({x["basin"] for x in group}) == len(group)
+                and sum(x["embeddings"] for x in group) <= n, "union census")
+    require(sha(occupancy(rows)) == sha(payload["coverage"]) and
+            sha(seed_tv(rows)) == sha(payload["seed_tv"]), "coverage or TV drift")
 
 
 def risk(record, plan, data):
@@ -394,11 +569,10 @@ def risk(record, plan, data):
     controls = jackknife(plan, data)["payload"]
     if record["schema"] == "espmap.draw-scan/1":
         scan_data = unpack(record, "draw-scan")
+        validate_scan(scan_data)
         effects = []
         for index, direction in enumerate(scan_data["directions"]):
             incoming = direction["incoming"]
-            require(incoming and all(type(x["count"]) is int and x["count"] > 0 for x in incoming),
-                    "incoming census")
             total = sum(x["count"] for x in incoming)
             for x in incoming:
                 if len(incoming) > 1 and x["nearest_all"]["all_atom"] >= .25:
@@ -410,6 +584,7 @@ def risk(record, plan, data):
                     assumption="Delete one unmatched source basin, keep other source weights proportional"))
     payload = unpack(record, "basin-union")
     require(payload["input_status"] in ("summary_consistent", "quarantined"), "invalid status")
+    validate_union(payload)
     rows = payload["members"]
     expected = [dict(seed=s, **sensitivity([x for x in rows if x["seed"] == s]))
                 for s in sorted({x["seed"] for x in rows})]
@@ -421,7 +596,12 @@ def risk(record, plan, data):
             bounds = None if masses is None else scale_ranges(controls, masses)
             effects.append(dict(seed=g["seed"], basin=drop["basin"], lost_mass=masses,
                                 conditional_bounds_kcal_mol=bounds))
-    return seal("omission-scenario", dict(union_sha256=record["sha256"], input_status=payload["input_status"],
+    joint = [dict(seeds=pair["seeds"], resolution=key, tv=pair[key]["tv"],
+                  conditional_bounds_kcal_mol=scale_ranges(controls, pair[key]["tv"]))
+             for pair in payload["seed_tv"] for key in ("basin", "heavy_basin")]
+    return seal("omission-scenario", dict(joint=joint,
+                                          joint_assumption="Shared fixed value per label with span at most control range",
+                                          union_sha256=record["sha256"], input_status=payload["input_status"],
                                           manifest_sha256=controls["manifest_sha256"], effects=effects,
                                           assumption="Site contrasts bounded by archived control ranges only"))
 
@@ -451,7 +631,9 @@ def main():
     cli = argparse.ArgumentParser(description=__doc__)
     sub = cli.add_subparsers(dest="command", required=True)
     for cmd, names in (("capture", "spec ligand seed"), ("row", "a b"),
-                       ("square", "a b left right"), ("scan", "a b"), ("risk", "record plan data"), ("jackknife", "plan data"), ("union", "report pin spec ligand inventory inventory_pin")):
+                       ("rescue", "a b target"), ("square", "a b left right"), ("scan", "a b"),
+                       ("risk", "record pin plan data"), ("jackknife", "plan data"),
+                       ("union", "report pin spec ligand inventory inventory_pin")):
         parser = sub.add_parser(cmd)
         for field in names.split():
             parser.add_argument(field)
@@ -472,7 +654,11 @@ def main():
     elif args.command == "jackknife":
         output = jackknife(load(args.plan), Path(args.data).read_bytes())
     elif args.command == "risk":
-        output = risk(load(args.record), load(args.plan), Path(args.data).read_bytes())
+        raw = Path(args.record).read_bytes()
+        require(study.digest(raw) == args.pin, "untrusted scenario input")
+        output = risk(study.read(raw), load(args.plan), Path(args.data).read_bytes())
+    elif args.command == "rescue":
+        output = rescue(load(args.a), load(args.b), int(args.target))
     elif args.command == "scan":
         output = scan(load(args.a), load(args.b))
     elif args.command == "row":

@@ -176,11 +176,14 @@ export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 "$B" bench/basin_audit.py capture spec.json L 42 b.json
 "$A" bench/basin_audit.py row a.json b.json left.json
 "$B" bench/basin_audit.py row a.json b.json right.json
-"$A" bench/basin_audit.py square a.json b.json left.json right.json square.json
+"$A" bench/basin_audit.py square a.json b.json left.json right.json square-a.json
+"$B" bench/basin_audit.py square a.json b.json left.json right.json square-b.json
+"$A" bench/basin_audit.py capture spec.json L 43 donor.json
+"$A" bench/basin_audit.py rescue a.json donor.json 0 rescue.json
 "$A" bench/basin_audit.py union coordinates.json "$REPORT_SHA256" spec.json L inventory.json "$INVENTORY_SHA256" union.json
 "$A" bench/basin_audit.py scan a.json b.json scan.json
-"$A" bench/basin_audit.py risk scan.json bench/studies/partition.json bench/site_partition.jsonl unmatched.json
-"$A" bench/basin_audit.py risk union.json bench/studies/partition.json bench/site_partition.jsonl omissions.json
+"$A" bench/basin_audit.py risk scan.json "$SCAN_SHA256" bench/studies/partition.json bench/site_partition.jsonl unmatched.json
+"$A" bench/basin_audit.py risk union.json "$UNION_SHA256" bench/studies/partition.json bench/site_partition.jsonl omissions.json
 "$A" bench/basin_audit.py jackknife bench/studies/partition.json bench/site_partition.jsonl shifts.json
 "$A" -m unittest discover -s tests -p 'test_basin*.py'
 ```
@@ -231,6 +234,13 @@ nearest all-atom and heavy-atom matches. Hydroxyl differences use the
 all-atom alignment permutation for that pair and wrap to [-180, 180)
 degrees. Equivalent symmetry mappings can tie.
 
+Regenerate scans and unions with this checkout. Set SCAN_SHA256 and
+UNION_SHA256 from the respective producing commands, recorded separately
+before review. Risk now requires that extra positional argument. It checks
+both directional censuses and reciprocal source lists for a scan, and
+recomputes coverage, omissions and pairwise variation for a union. These
+checks cannot establish provenance if the input and its pin are both replaced.
+
 Risk accepts a verified union or a scan. Scan scenarios omit one unmatched
 incoming basin at a time from its own retained ensemble. Singletons with
 no remaining ensemble have no defined omission mean. If the omitted site
@@ -239,4 +249,50 @@ w and renormalizing shifts the mean by at most w times R. For illustration
 use the archived control range at each site under each partition separately.
 These are conditional stress tests. Control site labels belong to the
 control molecule. No transfer of site identity, guaranteed range, measured
-potential for the new geometry or joint bound on reweighting is implied.
+potential for the new geometry or bound on changes within a matched basin is implied.
+
+
+### Energy, chirality and draw lineage
+
+Before alignment, restore every minimum and recalculate its MMFF94s energy.
+Reject absolute discrepancies above 1e-6 kcal/mol. This is a numerical
+replay tolerance for saved coordinates. Do not apply it to differences
+between separate optimizations. Clear stereo tags and reassign the specified
+centre from each 3D frame. A reflected minimum can preserve the energy.
+
+Union regenerates each seed from the pinned specification on the original
+RDKit build and compares the entire reconstructed group. Square checks
+energies, chirality and clustering for both rows. It also repeats minimization
+from each raw frame for rows matching the local binary fingerprint, requiring
+exact coordinates and energies. Run square on **both** hosts against the
+same four files and require matching outputs. One host alone cannot attest
+the other optimizer's lineage. Retain any refusal and keep discrepant results
+quarantined.
+
+### Transfers, independent seeds and conditional bounds
+
+For each raw confirmation, match the original and hybrid representatives
+jointly at the fixed all-atom cutoff. Inspect both representative IDs,
+counts and signed changes. A representative can change while the basin
+persists. Rescue uses a different seed from the same ligand and draw
+contract. The last numeric argument selects the zero-based target draw.
+It substitutes each unmatched donor representative's raw input separately,
+reoptimizes and records the nearest geometry, hydroxyl shifts and transfers.
+An empty trial list means no unmatched donor was available. This tests
+whether a geometry is accessible from another seed. It cannot identify
+the original host that generated a draw.
+
+For each seed pair, union first aggregates counts within labels at each
+resolution. Draw weights divide by retained totals separately for each seed.
+Equal weights divide by the number of occupied labels at that resolution.
+Missing labels receive zero mass. Total variation (TV) is half the sum of
+absolute changes in normalized mass. Labels have meaning only inside the
+same geometric matching. Heavy-atom matching can hide hydroxyl differences.
+
+Risk reports a conditional bound for each seed pair, resolution, weighting,
+control site and partition. If every label has one fixed value shared by
+both seeds and the span is at most R, the absolute change in the mean is at
+most R times TV. Subtract the common minimum and sum the positive weight
+changes, whose total equals TV. Reversing the seeds bounds the other sign.
+Using the archived site's range for R is a sensitivity scenario. It does
+not cover changes in label values, excluded draws or uncertainty in R.
