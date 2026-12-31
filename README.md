@@ -217,6 +217,9 @@ espmap compare c18/ensemble.json c16/ensemble.json --sites corr.json --out compa
 
 espmap measures; it never says which site reacts or what a difference means.
 
+For a CPU-only replay of the conformer, partition and grid checks from existing
+records, see [Offline study replay](docs/study.md).
+
 ## Input
 
 ```bash
