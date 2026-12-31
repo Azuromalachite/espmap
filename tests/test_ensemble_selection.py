@@ -332,15 +332,31 @@ def test_a_ring_trans_bond_is_left_open_whatever_its_cip_label(smiles):
 def test_the_ring_reading_agrees_with_an_embedded_geometry():
     """Truth from 3D, as in Arrowfield's probe: the in-ring C-C=C-C torsion."""
     from rdkit.Chem import rdMolTransforms
-    for smiles in ("Cl/C1=C/CCCCCC1", "Cl/C1=C\\CCCCCC1", "C/C1=C/CCCCCC1",
+    # RDKit 2026.09.2, AddHs then _embed_and_minimise(m, 8, 7), lowest
+    # converged energy, RemoveHs, heavy atom coordinates in angstrom at 7 decimals.
+    # Embedding strained trans rings can fail altogether on other toolkit versions.
+    xyz = json.loads((_DIR / "ring_torsions.json").read_text(encoding="utf8"))
+    cases = ("Cl/C1=C/CCCCCC1", "Cl/C1=C\\CCCCCC1", "C/C1=C/CCCCCC1",
                    "C/C1=C\\CCCCCC1", "O/C1=C/CCCCCC1", "C1CC/C=C/CCC1", "C/C1=C(C)\\CCCCCC1",
-                   "C/C1=C(C)/CCCCCC1"):
-        m = Chem.AddHs(Chem.MolFromSmiles(smiles))
-        cid, *_ = em._embed_and_minimise(m, 8, 7)
+                   "C/C1=C(C)/CCCCCC1")
+    assert set(xyz) == set(cases)
+    for smiles in cases:
+        m = Chem.MolFromSmiles(smiles)
+        canonical = Chem.MolToSmiles(m)
+        Chem.RemoveStereochemistry(m)
+        assert len(xyz[smiles]) == m.GetNumAtoms()
+        conf = Chem.Conformer(m.GetNumAtoms())
+        for i, point in enumerate(xyz[smiles]):
+            conf.SetAtomPosition(i, point)
+        m.AddConformer(conf)
+        Chem.AssignStereochemistryFrom3D(m)
+        assert Chem.MolToSmiles(m) == canonical, smiles
         b = next(x for x in m.GetBonds() if x.GetBondType() == Chem.BondType.DOUBLE)
         _, quad = em._ring_neighbours(m, b)
-        trans_3d = abs(rdMolTransforms.GetDihedralDeg(m.GetConformer(cid), *quad)) > 90
-        assert bool(em.small_ring_trans_bonds(Chem.MolFromSmiles(smiles))) == trans_3d, smiles
+        torsion = rdMolTransforms.GetDihedralDeg(m.GetConformer(), *quad)
+        assert np.isfinite(torsion) and abs(abs(torsion) - 90) > 20, smiles
+        predicted = bool(em.small_ring_trans_bonds(Chem.MolFromSmiles(smiles)))
+        assert predicted == (abs(torsion) > 90), (smiles, torsion)
 
 
 # --- review 6 S12-S14 ------------------------------------------------------------
