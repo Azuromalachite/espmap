@@ -6,16 +6,19 @@ not reintroduced.
 
 ## What this is
 
-A single-module tool: SMILES or a structure file → DFT → electrostatic
+A layered Python tool: SMILES or a structure file → DFT → electrostatic
 potential on the ρ = 0.002 e·bohr⁻³ isosurface → a rendered image with a
 colour scale chosen from the data.
 
-`esp_map.py` (~3000 lines) is the whole program. There is no package layout
-and that is intentional — it stays readable end to end, and `pyproject.toml`
-exposes it as a `py-modules` entry plus an `espmap` console script.
+The implementation lives in the acyclic layered package `src/espmap/`
+(`L0` constants/colormaps through `L5` CLI, enforced by `contracts/layers.json`
+and `tools/check_repo.py`). Root `esp_map.py` stays as a thin public facade
+and CLI entry point, and `pyproject.toml` exposes both `espmap` and `esp_map`
+plus the `espmap` console script.
 
-**Status: research code, unmaintained.** Correctness matters; API stability
-does not. Do not add a compatibility shim for a signature you changed.
+**Status: research code, unmaintained.** Correctness matters; internal API
+stability does not. Do not add extra compatibility shims when changing
+internal signatures.
 
 ## Run it
 

@@ -50,6 +50,12 @@ mod_file = pathlib.Path(esp_map.__file__).resolve()
 if not mod_file.is_relative_to(sandbox):
     raise SystemExit(f"SANDBOX_LEAK: esp_map imported from {mod_file}, expected under {sandbox}")
 
+if (src_dir / "espmap").is_dir():
+    import espmap
+    pkg_file = pathlib.Path(espmap.__file__).resolve()
+    if not pkg_file.is_relative_to(sandbox):
+        raise SystemExit(f"SANDBOX_LEAK: espmap imported from {pkg_file}, expected under {sandbox}")
+
 import pytest
 raise SystemExit(pytest.main(["-q", "--tb=short", node_id]))
 """

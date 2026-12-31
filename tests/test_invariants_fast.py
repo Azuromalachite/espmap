@@ -143,3 +143,40 @@ def test_build_maps_orients_cmcrameri_both_ways_and_fails_closed(monkeypatch):
     fake_cm.broc = gray
     with pytest.raises(RuntimeError, match="warm/cool diverging"):
         em.build_maps()
+
+
+def test_layered_package_facade_version_doc_and_module_cli(monkeypatch):
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    import espmap
+    from espmap import constants as _c
+    from espmap import electronic as _e
+
+    assert espmap.__version__ == _c.__version__ == em.__version__
+    assert em.__doc__ is _c.CLI_DESCRIPTION
+
+    sentinel = object()
+    monkeypatch.setattr(em, "run_scf", sentinel)
+    assert _e.run_scf is sentinel
+
+    monkeypatch.setattr(em, "__version__", "9.9.9-test")
+    assert espmap.__version__ == "9.9.9-test"
+    assert em.code_identity()["espmap_version"] == "9.9.9-test"
+
+    env = dict(os.environ)
+    src_dir = str(Path(espmap.__file__).resolve().parents[1])
+    env["PYTHONPATH"] = src_dir + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+    proc = subprocess.run(
+        [sys.executable, "-m", "espmap", "--help"],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env=env,
+        timeout=30,
+        check=False,
+    )
+    assert proc.returncode == 0
+    assert "--smiles" in proc.stdout
