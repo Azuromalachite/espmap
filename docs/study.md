@@ -296,3 +296,5 @@ most R times TV. Subtract the common minimum and sum the positive weight
 changes, whose total equals TV. Reversing the seeds bounds the other sign.
 Using the archived site's range for R is a sensitivity scenario. It does
 not cover changes in label values, excluded draws or uncertainty in R.
+
+For the separate five-frame diagnostic, see the [frozen pilot protocol](five-pilot.md).
