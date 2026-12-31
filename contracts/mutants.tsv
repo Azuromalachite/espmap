@@ -7,5 +7,5 @@ M05	esp_map.py	tests/test_invariants_fast.py	Ignore open boundary edges in mesh_
 M06	esp_map.py	tests/test_invariants_fast.py	Disable box-face density clipping detector in surface_problems (Invariant 8)	    if face_max_rho > iso:	    if False:
 M07	esp_map.py	tests/test_invariants_fast.py	Multiply instead of divide by Bondi radii in partition_surface	        d = d / np.array([BONDI[s] for s in symbols])[None, :]	        d = d * np.array([BONDI[s] for s in symbols])[None, :]
 M08	esp_map.py	tests/test_compare.py	Bypass analysis_key mismatch refusal in compare_records	    if ka != kb:	    if False:
-M09	esp_map.py	tests/test_compare.py	Allow single-member records to resolve in compare_records	    single = {s: len(sides[s]["members"]) < 2 for s in "AB"}	    single = {s: False for s in "AB"}
+M09	esp_map.py	tests/test_compare.py	Allow single-member records to resolve in compare_records	    unmeasured = {s: n < 2 for s, n in (("A", sa["n"]), ("B", sb["n"]))}	    unmeasured = {"A": False, "B": False}
 M10	esp_map.py	tests/test_compare.py	Bypass ensemble convergence resolution gate in compare_records	        if conv is not True:	        if False:

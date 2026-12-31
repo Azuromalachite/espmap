@@ -130,13 +130,15 @@ def _is_clean_kill(rc: int, out: str) -> tuple[bool, str]:
 def _run_pytest_in_sandbox(sandbox: Path, test_target: str, python_exe: str) -> tuple[int, str]:
     env = dict(os.environ)
     env["PYTHONIOENCODING"] = "utf-8"
+    env["PYTHONDONTWRITEBYTECODE"] = "1"
     proc = subprocess.run(
-        [python_exe, "-X", "utf8", "-c", _SANDBOX_PYTEST_RUNNER, str(sandbox), test_target],
+        [python_exe, "-B", "-X", "utf8", "-c", _SANDBOX_PYTEST_RUNNER, str(sandbox), test_target],
         cwd=sandbox,
         env=env,
         capture_output=True,
         text=True,
         encoding="utf-8",
+        timeout=120,
         check=False,
     )
     return proc.returncode, (proc.stdout + "\n" + proc.stderr).strip()

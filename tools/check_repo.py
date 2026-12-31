@@ -181,22 +181,27 @@ def check_declared_encoding(repo: Path, blobs: dict[str, bytes]) -> tuple[bool, 
                 )
                 if not is_bin and "encoding" not in kw_names:
                     errors.append(f"{rel}:{node.lineno} open() missing encoding=")
-            elif (
-                isinstance(node.func, ast.Attribute)
-                and node.func.attr == "open"
-                and isinstance(node.func.value, ast.Name)
-                and node.func.value.id in ("io", "gzip")
-            ):
-                mode_node = node.args[1] if len(node.args) >= 2 else next(
+            elif isinstance(node.func, ast.Attribute) and node.func.attr == "open":
+                is_gzip = isinstance(node.func.value, ast.Name) and node.func.value.id == "gzip"
+                arg_idx = 1 if (isinstance(node.func.value, ast.Name) and node.func.value.id in ("io", "gzip")) else 0
+                mode_node = node.args[arg_idx] if len(node.args) > arg_idx else next(
                     (kw.value for kw in node.keywords if kw.arg == "mode"), None
                 )
-                is_text = (
-                    isinstance(mode_node, ast.Constant)
-                    and isinstance(mode_node.value, str)
-                    and "t" in mode_node.value
-                )
-                if is_text and "encoding" not in kw_names:
-                    errors.append(f"{rel}:{node.lineno} {node.func.value.id}.open() missing encoding=")
+                if is_gzip:
+                    needs_enc = (
+                        isinstance(mode_node, ast.Constant)
+                        and isinstance(mode_node.value, str)
+                        and "t" in mode_node.value
+                    )
+                else:
+                    is_bin = (
+                        isinstance(mode_node, ast.Constant)
+                        and isinstance(mode_node.value, str)
+                        and "b" in mode_node.value
+                    )
+                    needs_enc = not is_bin
+                if needs_enc and "encoding" not in kw_names:
+                    errors.append(f"{rel}:{node.lineno} .open() missing encoding=")
     if errors:
         return False, "; ".join(errors[:8])
     return True, f"{checked} core/tool python files"
@@ -328,11 +333,15 @@ def check_tracked_ignored(repo: Path, _blobs: dict[str, bytes]) -> tuple[bool, s
 def check_layers_contract(repo: Path, blobs: dict[str, bytes]) -> tuple[bool, str]:
     if "contracts/layers.json" not in blobs:
         return True, "not configured"
-    data = _strict_json_loads(blobs["contracts/layers.json"].decode("utf-8"))
+    try:
+        data = _strict_json_loads(blobs["contracts/layers.json"].decode("utf-8"))
+    except (UnicodeDecodeError, ValueError) as exc:
+        return False, f"contracts/layers.json: {exc}"
     if not isinstance(data, dict):
         return False, "contracts/layers.json must be a JSON object"
     pkg = data.get("package")
     modules = data.get("modules")
+    facade = data.get("facade", "esp_map")
     if not isinstance(pkg, str) or not isinstance(modules, dict) or not modules:
         return False, "contracts/layers.json missing 'package' or 'modules'"
 
@@ -362,12 +371,21 @@ def check_layers_contract(repo: Path, blobs: dict[str, bytes]) -> tuple[bool, st
     if errors:
         return False, "; ".join(errors[:8])
 
-    for name in sorted(tracked_mods):
-        rel = f"{prefix}{name}.py"
-        src = blobs[rel].decode("utf-8")
-        tree = ast.parse(src, filename=rel)
-        my_layer = ranks[name]
-        forbidden = set(modules[name].get("forbidden_imports", []))
+    audit_files: list[tuple[str, str, int | None, set[str]]] = [
+        (name, f"{prefix}{name}.py", ranks[name], set(modules[name].get("forbidden_imports", [])))
+        for name in sorted(tracked_mods)
+    ]
+    init_rel = f"{prefix}__init__.py"
+    if init_rel in blobs:
+        audit_files.append(("__init__", init_rel, None, set()))
+
+    for name, rel, my_layer, forbidden in audit_files:
+        try:
+            src = blobs[rel].decode("utf-8")
+            tree = ast.parse(src, filename=rel)
+        except (UnicodeDecodeError, SyntaxError) as exc:
+            errors.append(f"{rel}: {exc}")
+            continue
         for node in ast.walk(tree):
             targets: list[str] = []
             if isinstance(node, ast.Import):
@@ -382,9 +400,11 @@ def check_layers_contract(repo: Path, blobs: dict[str, bytes]) -> tuple[bool, st
                     targets = [node.module] + [f"{node.module}.{alias.name}" for alias in node.names]
             for tgt in targets:
                 top = tgt.split(".", 1)[0]
+                if facade and top == facade:
+                    errors.append(f"{rel}:{node.lineno} imports root facade {facade!r}")
                 if top in forbidden:
                     errors.append(f"{rel}:{node.lineno} imports forbidden {top!r}")
-                if tgt == pkg or tgt.startswith(f"{pkg}."):
+                if my_layer is not None and (tgt == pkg or tgt.startswith(f"{pkg}.")):
                     sub = tgt.split(".")[1] if "." in tgt else ""
                     if sub in ranks and ranks[sub] >= my_layer and sub != name:
                         errors.append(
@@ -478,6 +498,16 @@ def run_self_test() -> int:
             (r / "src" / "pkg" / "__init__.py").write_text("", encoding="utf-8", newline="\n"),
             (r / "src" / "pkg" / "low.py").write_text("from pkg import high\n", encoding="utf-8", newline="\n"),
             (r / "src" / "pkg" / "high.py").write_text("X = 1\n", encoding="utf-8", newline="\n"),
+        ), True),
+        ("facade_back_import", "layers_contract", lambda r: (
+            (r / "contracts").mkdir(exist_ok=True),
+            (r / "src" / "pkg").mkdir(parents=True, exist_ok=True),
+            (r / "contracts" / "layers.json").write_text(
+                '{"package": "pkg", "modules": {"low": {"layer": 0}}}\n',
+                encoding="utf-8", newline="\n",
+            ),
+            (r / "src" / "pkg" / "__init__.py").write_text("", encoding="utf-8", newline="\n"),
+            (r / "src" / "pkg" / "low.py").write_text("import esp_map\n", encoding="utf-8", newline="\n"),
         ), True),
     ]
 

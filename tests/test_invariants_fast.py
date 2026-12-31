@@ -113,3 +113,33 @@ def test_partition_surface_radius_scaled_uses_bondi_division():
     symbols = ["H", "Br"]
     assert int(em.partition_surface(P, faces, coords, symbols, "nearest_nucleus")[0]) == 0
     assert int(em.partition_surface(P, faces, coords, symbols, "radius_scaled")[0]) == 1
+
+
+def test_build_maps_orients_cmcrameri_both_ways_and_fails_closed(monkeypatch):
+    import sys
+    import types
+    import pytest
+    from matplotlib.colors import LinearSegmentedColormap as LSC
+
+    warm_to_cool = LSC.from_list("w2c", ["#803010", "#f0f0f0", "#103080"])
+    cool_to_warm = warm_to_cool.reversed()
+    gray = LSC.from_list("gray", ["#202020", "#808080", "#e0e0e0"])
+    seq = LSC.from_list("seq", ["#101010", "#f0f0f0"])
+
+    fake_cm = types.SimpleNamespace(
+        vik=cool_to_warm,
+        broc=warm_to_cool,
+        cork=cool_to_warm,
+        lajolla=seq,
+        batlow=seq,
+    )
+    fake_pkg = types.SimpleNamespace(cm=fake_cm)
+    monkeypatch.setitem(sys.modules, "cmcrameri", fake_pkg)
+    maps = em.build_maps()
+    for name in ("vik", "broc", "cork"):
+        lo, hi = maps[name](0.0), maps[name](1.0)
+        assert lo[0] > lo[2] and hi[2] > hi[0], name
+
+    fake_cm.broc = gray
+    with pytest.raises(RuntimeError, match="warm/cool diverging"):
+        em.build_maps()

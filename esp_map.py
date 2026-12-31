@@ -3924,13 +3924,18 @@ def build_maps():
     }
     try:
         from cmcrameri import cm as crm
-        # Orient diverging Scientific Colour Maps so t=0 is always the warm end
+        # Orient diverging Scientific Colour Maps so t=0 is warm and t=1 is cool
         # (Invariant 6: warm = negative = electron-rich). cmcrameri 2.0 flipped
-        # broc relative to 1.x; checking the endpoint keeps both versions right.
+        # broc relative to 1.x; verifying both endpoints fails closed on neither.
         for _name in ("vik", "broc", "cork"):
             _cm = getattr(crm, _name)
-            _lo = _cm(0.0)
-            m[_name] = _cm if _lo[0] > _lo[2] else _cm.reversed()
+            _lo, _hi = _cm(0.0), _cm(1.0)
+            if _lo[0] > _lo[2] and _hi[2] > _hi[0]:
+                m[_name] = _cm
+            elif _lo[2] > _lo[0] and _hi[0] > _hi[2]:
+                m[_name] = _cm.reversed()
+            else:
+                raise RuntimeError(f"cmcrameri.{_name} endpoints are not warm/cool diverging")
         # sequential, for ions: no sign change to straddle, so a diverging map
         # would spend half its ramp on values the molecule never takes
         # NOT reversed: lajolla's t=0 is already its dark end, so V_min (most
