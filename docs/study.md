@@ -157,3 +157,49 @@ Stop there. Other invalid inputs can abort before output. Even a
 `summary_consistent` result only reproduces summaries. Without original
 coordinate hashes, regenerated coordinates cannot establish byte identity.
 No mode supports claims about metal coordination or reaction outcomes.
+
+## Diagnose a replay discrepancy offline
+
+Quarantine still stops downstream use. The following diagnostics can inspect a
+quarantined file without changing its status. Keep inputs, outputs and their
+independently recorded digests outside version control. Each command writes a
+new file exclusively and prints its SHA-256. Digests detect changes but cannot
+authenticate the process that made a file.
+
+Set A and B to Python executables with distinct RDKit binaries. Use the same
+checkout, thread settings and atom order throughout. Run from the repository
+root with paths adjusted to your scratch directory. L is the example above.
+
+```sh
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+"$A" bench/basin_audit.py capture spec.json L 42 a.json
+"$B" bench/basin_audit.py capture spec.json L 42 b.json
+"$A" bench/basin_audit.py row a.json b.json left.json
+"$B" bench/basin_audit.py row a.json b.json right.json
+"$A" bench/basin_audit.py square a.json b.json left.json right.json square.json
+"$A" bench/basin_audit.py union coordinates.json "$REPORT_SHA256" spec.json L union.json
+"$A" bench/basin_audit.py jackknife bench/studies/partition.json bench/site_partition.jsonl shifts.json
+"$A" -m unittest discover -s tests -p 'test_basin*.py'
+```
+
+Capture stores pre-minimization draws and fingerprints source, runtime and
+native libraries. Each row minimizes both inputs. Compare the two rows at
+fixed input for raw coordinates, minimized coordinates, energies, assignments
+and retention. If only changing the input changes the count, the starting
+coordinates suffice to explain that contrast. Historical attribution still
+requires the original draws or equivalent evidence.
+
+Union needs at least two distinct seeds for one ligand and the independently
+pinned byte digest of the coordinates report. It matches retained structures
+by symmetry-aware RMSD below 0.25 Å, separately with and without hydrogens.
+Ambiguous or non-transitive matches stop the analysis. Labels are local to
+the report. Inspect signed donor torsions modulo 360 degrees when several
+all-atom basins share one heavy-atom label.
+
+For a basin retained in h of n seeds, the empirical probability of missing it
+in n bootstrap seed draws is ((n-h)/n)^n. Zero does not establish exhaustive
+sampling. Inspect leave-one-seed-out coverage and single-basin deletion
+effects under equal and draw weights. These counts describe windowed sampling,
+not thermodynamic populations. The separate jackknife measures changes in
+equal-weight site means on archived controls only. It cannot estimate site
+values for an unmeasured conformer.

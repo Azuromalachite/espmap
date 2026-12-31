@@ -44,17 +44,11 @@ def stereo(mol, cid, spec):
     return dict(labels, hydroxyl=[expected, hs[0]] if oxygen else None)
 
 
-def generate(group, identity, spec, draws):
-    require(all(type(spec[k]) is int for k in ("methylene", "center", "anchor")) and
-            (spec["optional_oh"] is None or type(spec["optional_oh"]) is int), "site indices")
-    require(group["generator_version"] == rdBase.rdkitVersion, "RDKit version mismatch")
-    require(type(draws) is int and 1 <= draws <= 100, "draw count")
-    require(group["attrition"]["status"] == "reconciled" and
-            group["attrition"]["mmff_failed"] == group["attrition"]["cip_failed"] == 0,
-            "requires complete zero-failure inventory")
+def molecule(spec, identity=None):
     base = Chem.MolFromSmiles(Chem.MolToSmiles(Chem.MolFromSmiles(spec["smiles"])))
-    require(Chem.MolToInchiKey(base) == identity["inchi_key"] and
-            Chem.GetFormalCharge(base) == identity["formal_charge"], "structure mismatch")
+    if identity is not None:
+        require(Chem.MolToInchiKey(base) == identity["inchi_key"] and
+                Chem.GetFormalCharge(base) == identity["formal_charge"], "structure mismatch")
     require(Chem.FindMolChiralCenters(base, includeUnassigned=True) == [(spec["center"], spec["cip"])],
             "expected one stereocentre")
     m = Chem.AddHs(base)
@@ -63,11 +57,10 @@ def generate(group, identity, spec, draws):
             all(type(i) is int and 0 <= i < base.GetNumAtoms() for i in indices), "indices")
     require(all(base.GetBondBetweenAtoms(i, j) is not None for i, j in
                 zip(spec["dihedral"], spec["dihedral"][1:])), "disconnected dihedral")
-    params = AllChem.ETKDGv3()
-    params.randomSeed = group["seed"]
-    params.numThreads = 1
-    ids = AllChem.EmbedMultipleConfs(m, numConfs=draws, params=params)
-    require(len(ids) == group["embedded"], "embedding drift")
+    return m
+
+
+def minimize(m, ids, spec):
     props = AllChem.MMFFGetMoleculeProperties(m, mmffVariant="MMFF94s")
     require(props is not None, "missing MMFF parameters")
     opt = []
@@ -77,14 +70,39 @@ def generate(group, identity, spec, draws):
         Chem.AssignStereochemistryFrom3D(m, confId=cid)
         require(m.GetAtomWithIdx(spec["center"]).GetProp("_CIPCode") == spec["cip"], "CIP drift")
         opt.append((study.number(ff.CalcEnergy()), cid))
-    kept = []
+    return opt
+
+
+def cluster(m, opt):
+    kept, assignment = [], {}
     for energy, cid in sorted(opt):
         for cluster in kept:
             if rdMolAlign.GetBestRMS(m, m, prbId=cid, refId=cluster[1]) < 0.25:
+                assignment[cid] = cluster[1]
                 cluster[2] += 1
                 break
         else:
+            assignment[cid] = cid
             kept.append([energy, cid, 1])
+    return kept, assignment
+
+
+def generate(group, identity, spec, draws):
+    require(all(type(spec[k]) is int for k in ("methylene", "center", "anchor")) and
+            (spec["optional_oh"] is None or type(spec["optional_oh"]) is int), "site indices")
+    require(group["generator_version"] == rdBase.rdkitVersion, "RDKit version mismatch")
+    require(type(draws) is int and 1 <= draws <= 100, "draw count")
+    require(group["attrition"]["status"] == "reconciled" and
+            group["attrition"]["mmff_failed"] == group["attrition"]["cip_failed"] == 0,
+            "requires complete zero-failure inventory")
+    m = molecule(spec, identity)
+    params = AllChem.ETKDGv3()
+    params.randomSeed = group["seed"]
+    params.numThreads = 1
+    ids = AllChem.EmbedMultipleConfs(m, numConfs=draws, params=params)
+    require(len(ids) == group["embedded"], "embedding drift")
+    opt = minimize(m, ids, spec)
+    kept, _ = cluster(m, opt)
     low = [(e-kept[0][0], i, n) for e, i, n in kept if e-kept[0][0] <= 3.]
     differences, result = [], []
     if len(low) != len(group["basins"]):
