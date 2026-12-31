@@ -27,7 +27,7 @@ NOTE = em.conformer_note(15, 10.5)
 
 
 def _jsonl(name):
-    return [json.loads(l) for l in (BENCH / name).read_text().splitlines() if l.strip()]
+    return [json.loads(l) for l in (BENCH / name).read_text(encoding="utf-8").splitlines() if l.strip()]
 
 
 def _timing_rows():
@@ -122,7 +122,7 @@ def test_c18_timing_matches_the_data():
 
 
 def test_gpu_agreement_matches_the_record():
-    g = json.loads((BENCH / "gpu_l4.json").read_text())
+    g = json.loads((BENCH / "gpu_l4.json").read_text(encoding="utf-8"))
     assert max(abs(g["diff"]["V_min"]), abs(g["diff"]["V_max"])) < 0.001
     for name in ("README.md", "CLAUDE.md"):
         assert "< 0.001" in TEXT[name]
@@ -132,7 +132,7 @@ def test_gpu_speedups_match_the_record():
     """The L4 speed-up is two numbers: cold (first-call GPU setup in t_scf) and
     warm (the GPU already used in the session). A Colab run at v0.3.1 measured
     9.6x warm against the 4.3x that the text quoted alone."""
-    g = json.loads((BENCH / "gpu_l4.json").read_text())
+    g = json.loads((BENCH / "gpu_l4.json").read_text(encoding="utf-8"))
     cpu = g["cpu_reference"]["t_scf_s"]
     cold = f"{cpu / g['gpu']['t_scf_s']:.1f}"
     warm = f"{cpu / g['rerun_warm']['t_scf_s']:.1f}"
