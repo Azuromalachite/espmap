@@ -116,6 +116,36 @@
     "__main__": {
       "layer": 6,
       "forbidden_imports": []
+    },
+    "replay": {
+      "layer": 0,
+      "forbidden_imports": [
+        "pyscf",
+        "rdkit",
+        "matplotlib",
+        "skimage",
+        "plotly"
+      ]
+    },
+    "quadrature": {
+      "layer": 1,
+      "forbidden_imports": [
+        "pyscf",
+        "rdkit",
+        "matplotlib",
+        "skimage",
+        "plotly"
+      ]
+    },
+    "uncertainty": {
+      "layer": 3,
+      "forbidden_imports": [
+        "pyscf",
+        "rdkit",
+        "matplotlib",
+        "skimage",
+        "plotly"
+      ]
     }
   }
 }

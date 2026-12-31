@@ -26,6 +26,18 @@ deuteranopia, greyscale.*
 
 ---
 
+## Inspect uncertainty without running DFT
+
+The development CLI reads existing mapped records. From a checkout with the package installed:
+
+```bash
+espmap uncertainty fixtures/records/benzene.json --site C1 --mesh fixtures/records/benzene.npz
+```
+
+See the [uncertainty report](docs/uncertainty.md) for matched variants, conformer
+ranges and numerical bounds, and the [release review](docs/release-032.md)
+for packaging checks. These diagnostics leave comparison decisions unchanged.
+
 ## What it does
 
 1. DFT single point (PySCF)

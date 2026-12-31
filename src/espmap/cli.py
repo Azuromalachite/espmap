@@ -80,6 +80,9 @@ from espmap.surface import extract_surface
 
 
 def main():
+    if sys.argv[1:2] == ["uncertainty"]:
+        from espmap.uncertainty import uncertainty_main
+        raise SystemExit(uncertainty_main(sys.argv[2:]))
     if sys.argv[1:2] == ["compare"]:
         raise SystemExit(compare_main(sys.argv[2:]))
     import matplotlib
@@ -87,6 +90,7 @@ def main():
     import matplotlib.pyplot as plt
 
     ap = argparse.ArgumentParser(
+        epilog="Saved records: espmap compare --help or espmap uncertainty --help",
         description=CLI_DESCRIPTION, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--selftest", action="store_true",
                     help="validate the ESP sign and magnitude, then exit")

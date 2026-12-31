@@ -24,7 +24,7 @@ to make it pass an existing plan.
 
 The `espmap.study/1` manifest contains kind and ordered SHA-256 digests.
 The `espmap.study-report/1` envelope carries the manifest, its canonical JSON
-digest, the executing script digest, units, limitations and the evidence level.
+digest, the executing script and shared record validator digests, units, limitations and the evidence level.
 Hashes detect changes relative to a trusted plan. They cannot establish who
 generated a record or validate its physics. The report deliberately disables
 claim promotion in every mode.
