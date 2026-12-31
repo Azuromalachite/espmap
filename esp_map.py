@@ -3924,9 +3924,18 @@ def build_maps():
     }
     try:
         from cmcrameri import cm as crm
-        m["vik"] = crm.vik.reversed()
-        m["broc"] = crm.broc.reversed()
-        m["cork"] = crm.cork.reversed()
+        # Orient diverging Scientific Colour Maps so t=0 is warm and t=1 is cool
+        # (Invariant 6: warm = negative = electron-rich). cmcrameri 2.0 flipped
+        # broc relative to 1.x; verifying both endpoints fails closed on neither.
+        for _name in ("vik", "broc", "cork"):
+            _cm = getattr(crm, _name)
+            _lo, _hi = _cm(0.0), _cm(1.0)
+            if _lo[0] > _lo[2] and _hi[2] > _hi[0]:
+                m[_name] = _cm
+            elif _lo[2] > _lo[0] and _hi[0] > _hi[2]:
+                m[_name] = _cm.reversed()
+            else:
+                raise RuntimeError(f"cmcrameri.{_name} endpoints are not warm/cool diverging")
         # sequential, for ions: no sign change to straddle, so a diverging map
         # would spend half its ramp on values the molecule never takes
         # NOT reversed: lajolla's t=0 is already its dark end, so V_min (most
@@ -4802,7 +4811,7 @@ def _delta(nn, rs):
 def load_site_groups(path):
     """--sites file: {"by": "map" | "index", "groups": [{"label", "atoms"}, ...]}."""
     import json
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:
         return json.load(f)
 
 
@@ -5718,7 +5727,7 @@ def main():
                     "def2-TZVPP moves the chlorobenzene sigma-hole by +3.54 "
                     "kcal/mol; solvent gas -> water by -3.60. Quote numbers only "
                     "against those margins."))
-        with open(a.json, "w") as f:
+        with open(a.json, "w", encoding="utf-8", newline="\n") as f:
             json.dump(rec, f, indent=2)
         print(f"wrote {a.json}")
 

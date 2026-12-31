@@ -8,6 +8,25 @@ on:
     - cron: "0 5 1 * *"     # monthly: the slow, SCF-backed suite
 
 jobs:
+  hygiene:
+    name: repo hygiene (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Repo hygiene gate
+        run: python -I -X utf8 tools/check_repo.py
+      - name: Repo hygiene self-test (planted defects)
+        run: python -I -X utf8 tools/check_repo.py --self-test
+      - name: Mutant gate self-test
+        run: python -I -X utf8 tools/check_mutants.py --self-test
+
   fast:
     name: fast suite (no SCF)
     runs-on: ubuntu-latest
@@ -23,6 +42,14 @@ jobs:
           cache: pip
       - run: pip install -e ".[test]"
       - run: pytest -q
+      - name: Zero-SCF invariant mutant kill gate
+        if: matrix.python-version == '3.12'
+        run: python -X utf8 tools/check_mutants.py
+      - name: Lint tools and invariant tests
+        if: matrix.python-version == '3.12'
+        run: |
+          pip install --quiet ruff
+          ruff check --select E,F,W,B,UP,SIM --ignore E501 tools/ tests/test_invariants_fast.py
 
   release:
     name: release evidence is about this tag's code

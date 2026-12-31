@@ -1,0 +1,11 @@
+id	file	test_target	description	original	mutant
+M01	esp_map.py	tests/test_invariants_fast.py	Drop UKS beta density matrix in total_dm (Invariant 5)	return dm[0] + dm[1] if dm.ndim == 3 else dm	return dm[0] if dm.ndim == 3 else dm
+M02	esp_map.py	tests/test_invariants_fast.py	Flip electronic Coulomb sign in esp_at_points (Invariant 4)	V[s:s + chunk] -= np.einsum("pij,ij->p", ints, dm)	V[s:s + chunk] += np.einsum("pij,ij->p", ints, dm)
+M03	esp_map.py	tests/test_invariants_fast.py	Bypass GPU density_fit validation warning	    if not density_fit:	    if False:
+M04	esp_map.py	tests/test_invariants_fast.py	Collapse SIGN_CHANGE_MIN threshold to zero knife-edge (Invariant 7)	SIGN_CHANGE_MIN = 0.05	SIGN_CHANGE_MIN = 0.0
+M05	esp_map.py	tests/test_invariants_fast.py	Ignore open boundary edges in mesh_topology (Invariant 8)	    closed = open_e == 0 and nonman == 0	    closed = nonman == 0
+M06	esp_map.py	tests/test_invariants_fast.py	Disable box-face density clipping detector in surface_problems (Invariant 8)	    if face_max_rho > iso:	    if False:
+M07	esp_map.py	tests/test_invariants_fast.py	Multiply instead of divide by Bondi radii in partition_surface	        d = d / np.array([BONDI[s] for s in symbols])[None, :]	        d = d * np.array([BONDI[s] for s in symbols])[None, :]
+M08	esp_map.py	tests/test_compare.py	Bypass analysis_key mismatch refusal in compare_records	    if ka != kb:	    if False:
+M09	esp_map.py	tests/test_compare.py	Allow single-member records to resolve in compare_records	    unmeasured = {s: n < 2 for s, n in (("A", sa["n"]), ("B", sb["n"]))}	    unmeasured = {"A": False, "B": False}
+M10	esp_map.py	tests/test_compare.py	Bypass ensemble convergence resolution gate in compare_records	        if conv is not True:	        if False:

@@ -336,10 +336,10 @@ def test_the_ring_reading_agrees_with_an_embedded_geometry():
                    "C/C1=C\\CCCCCC1", "O/C1=C/CCCCCC1", "C1CC/C=C/CCC1", "C/C1=C(C)\\CCCCCC1",
                    "C/C1=C(C)/CCCCCC1"):
         m = Chem.AddHs(Chem.MolFromSmiles(smiles))
-        em._embed_and_minimise(m, 1, 7)
+        cid, *_ = em._embed_and_minimise(m, 8, 7)
         b = next(x for x in m.GetBonds() if x.GetBondType() == Chem.BondType.DOUBLE)
         _, quad = em._ring_neighbours(m, b)
-        trans_3d = abs(rdMolTransforms.GetDihedralDeg(m.GetConformer(), *quad)) > 90
+        trans_3d = abs(rdMolTransforms.GetDihedralDeg(m.GetConformer(cid), *quad)) > 90
         assert bool(em.small_ring_trans_bonds(Chem.MolFromSmiles(smiles))) == trans_3d, smiles
 
 
