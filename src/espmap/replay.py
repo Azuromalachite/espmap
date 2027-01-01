@@ -8,6 +8,12 @@ from statistics import median
 from espmap.constants import CONTRACT_BY_RELEASE, MEASUREMENT_CONTRACTS
 
 RULES = ("nearest_nucleus", "radius_scaled")
+# Pure-stdlib mirror of canonical PySCF spellings in espmap.records._XC_NAMES.
+_XC_ALIASES = {
+    "b3lypg": "b3lyp",
+    "m06-2x": "m062x",
+    "cam-b3lyp": "camb3lyp",
+}
 
 
 def require(test, message):
@@ -82,14 +88,20 @@ def validate_protocol(r, analysis):
     convention = ("polarised solute + PCM reaction field" if rf else
                   "polarised solute only (reaction field excluded)") if solv else None
     require(settings["solvent_esp"] == convention, "solvent ESP mismatch")
+    require(isinstance(settings["xc"], str) and isinstance(settings["basis"], str), "invalid method or basis")
+    xc_raw = settings["xc"].lower()
+    xc = _XC_ALIASES.get(xc_raw, xc_raw)
     basis = re.sub(r"[-_ ]", "", settings["basis"].lower()).replace("(d,p)", "**").replace("(d)", "*")
-    expected = dict(xc=settings["xc"].lower(), basis=basis, solvent=solv, solvent_esp=convention,
+    expected = dict(xc=xc, basis=basis, solvent=solv, solvent_esp=convention,
                     spacing_bohr=float(settings["spacing_bohr"]), margin_bohr=float(settings["margin_bohr"]),
                     density_fit=settings["density_fit"], geometry_method=analysis["geometry_method"],
                     surface_definition=dict(property="electron_density", isovalue_e_bohr3=float(settings["iso"])))
-    require(basis and expected["xc"] and analysis["geometry_method"] and stable(expected) == stable(analysis),
+    require(basis and expected["xc"]
+            and isinstance(analysis["geometry_method"], str) and analysis["geometry_method"].strip()
+            and stable(expected) == stable(analysis),
             "settings disagree with analysis")
-    require(type(settings["gpu"]) is bool and type(settings["grids_level"]) is int and
+    require(type(settings["gpu"]) is bool and type(settings["optimize"]) is bool
+            and type(settings["grids_level"]) is int and
             settings["grids_level"] >= 0 and number(settings["conv_tol"]) > 0, "solver settings")
     return {k: settings[k] for k in ("gpu", "grids_level", "conv_tol", "optimize")}
 
@@ -120,6 +132,7 @@ def recombine(rows, site, rule):
     areas, moments = [], []
     for i in site["atoms"]:
         stats = rows[i][rule]
+        require(isinstance(stats, dict), f"missing {rule} partition")
         area = number(stats["area_A2"])
         require(area >= 0, "negative atomic area")
         if area:
@@ -152,9 +165,13 @@ def records(blobs, *, allow_default=False, allow_release=False):
         require(r["schema"] == "espmap.record/1" and r["validity"]["sites"] is True,
                 "invalid site record")
         g, inp = r["geometry"], r["input"]
-        require(inp["structure_verified"] is True and inp["approved_smiles"], "unverified structure")
+        require(inp["structure_verified"] is True
+                and isinstance(inp["approved_smiles"], str) and inp["approved_smiles"].strip()
+                and isinstance(inp["computed_smiles"], str) and inp["computed_smiles"].strip(),
+                "unverified structure")
         symbols, xyz = g["symbols"], g["xyz_angstrom"]
         require(len(symbols) == len(xyz) > 0 and all(len(pt) == 3 for pt in xyz), "coordinates")
+        require(isinstance(g["bonds"], list), "invalid bond table")
         text = "\n".join(sym + " " + " ".join(f"{number(v):.8f}" for v in pt)
                          for sym, pt in zip(symbols, xyz))
         require(hashlib.sha1(text.encode()).hexdigest() == g["sha1"], "geometry digest")
@@ -172,10 +189,12 @@ def records(blobs, *, allow_default=False, allow_release=False):
                         graph_sha256=digest(stable([symbols, g["bonds"]])),
                         build=r["provenance"]["code"], version=r["provenance"]["espmap_version"])
         build, version = protocol["build"], protocol["version"]
+        require(isinstance(version, str) and version.strip() and version == version.strip(),
+                "invalid version")
         # A non-editable wheel has no git commit. Keep its unknown code visible
         # and require exact version equality across records, even across variants.
         if build == "unknown" and allow_release:
-            require(isinstance(version, str) and CONTRACT_BY_RELEASE.get(version) in MEASUREMENT_CONTRACTS
+            require(CONTRACT_BY_RELEASE.get(version) in MEASUREMENT_CONTRACTS
                     and r["provenance"].get("installed_distribution_version") == version
                     and "measurement_contract" not in r["provenance"], "unidentified build")
         else:
@@ -197,5 +216,6 @@ def records(blobs, *, allow_default=False, allow_release=False):
         else:
             reference, roster = protocol, mapping
         frames.append(frame)
+    require(frames, "no records")
     return dict(level="descriptive", protocol=reference, coordinates=coordinates,
                 mapped_sites=roster, uncertainty=budget(frames))

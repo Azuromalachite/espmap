@@ -60,5 +60,5 @@ def pytest_sessionfinish(session, exitstatus):
                  passed=len(passed), xfailed=len(xfailed),
                  deselected=deselected, release_passed=sorted(
                      x[len(prefix):-1] for x in passed if x.startswith(prefix) and x.endswith("]")))
-    with Path(os.environ["ESPMAP_SUITE_AUDIT"]).open("x", encoding="utf-8") as handle:
+    with Path(os.environ["ESPMAP_SUITE_AUDIT"]).open("x", encoding="utf-8", newline="\n") as handle:
         json.dump(audit, handle, sort_keys=True)

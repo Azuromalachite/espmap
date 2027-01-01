@@ -4,6 +4,7 @@ from io import BytesIO
 import json
 from pathlib import Path
 from zipfile import BadZipFile
+import zlib
 
 import numpy as np
 
@@ -30,12 +31,15 @@ def _check(r):
             and isinstance(prov["code"], str) and prov["code"].strip()
             and "measurement_contract" not in prov,
             "invalid build metadata")
-    require(not r["results"]["surface"]["problems"] and not r["results"]["electronic"]["problems"],
+    require(r["results"]["surface"]["problems"] == [] and r["results"]["electronic"]["problems"] == [],
             "invalid measurement")
     require(type(r["settings"]["optimize"]) is bool, "invalid optimization flag")
     for atom in r["sites"]["atoms"]:
         for rule in RULES:
             stats = atom[rule]
+            if stats is None:
+                raise ValueError(f"missing {rule} partition")
+            require(isinstance(stats, dict), "invalid atomic support")
             area = stats["area_A2"]
             mean = stats.get("V_area_mean_kcal_mol")
             require(type(area) in (int, float) and area >= 0 and
@@ -63,8 +67,7 @@ def _variant(base, other, axis):
     for record in (a, b):
         p = read(stable(record["protocol"]))
         changed.append({k: p["analysis"].pop(k) for k in AXES[axis]})
-        if axis == "geometry_source":
-            p["settings"].pop("optimize")
+        p["settings"].pop("optimize")
         protocols.append(p)
     require(stable(protocols[0]) == stable(protocols[1]) and changed[0] != changed[1],
             "expected one changed protocol axis")
@@ -84,7 +87,7 @@ def _boundary(blob, base, site, depth):
                 and str(z["geometry_sha1"]) == g["sha1"] and str(z["analysis_key"]) == r["analysis_key"]
                 and z["symbols"].tolist() == g["symbols"]
                 and z["atom_maps"].tolist() == [i or 0 for i in evidence["protocol"]["atom_maps"]]
-                and read(str(z["validity"])) == r["validity"] and not read(str(z["surface_problems"])),
+                and read(str(z["validity"])) == r["validity"] and read(str(z["surface_problems"])) == [],
                 "mesh identity or validity")
         p, x, f, v = z["verts"]*BOHR, z["coords"]*BOHR, z["faces"], z["V"]
         require(p.shape == (r["results"]["n_verts"], 3) and v.shape == (len(p),)
@@ -189,12 +192,18 @@ def archive(directory):
             gas = next(x for x in data["solvent_convention"] if x["basis"] == row["basis"] and not x["solvent"])
             add("solvent", row["molecule"], "sigma_hole", gas["solute_only"]["sigma_hole"],
                 row["solute_only"]["sigma_hole"], [row["basis"]+" gas", row["basis"]+" "+row["solvent"]+" solute only"])
+            add("solvent", row["molecule"], "sigma_hole", gas["solute_only"]["sigma_hole"],
+                row["with_reaction_field"]["sigma_hole"],
+                [row["basis"]+" gas", row["basis"]+" "+row["solvent"]+" with reaction field"])
     anions = {x["key"]: x for x in data["anion_geometry"]}
     for key, row in anions.items():
         if row.get("geometry") == "mmff":
             target = key.replace("|mmff|", "|dft|")
+            other = anions[target]
+            if row["homo_eV"] > 0 or other["homo_eV"] > 0:
+                continue
             for label in ("V_min", "V_max"):
-                add("geometry_source", row["species"], label, row[label], anions[target][label], [key, target])
+                add("geometry_source", row["species"], label, row[label], other[label], [key, target])
     grids = {x["key"]: x for x in data["site_partition"] if x["part"] == "grid"}
     for key, row in grids.items():
         if row["spacing_bohr"] == .26:
@@ -217,7 +226,8 @@ def uncertainty_main(argv):
     parser.add_argument("--variant", action="append", nargs=2, default=[], metavar=("AXIS", "JSON"),
                         help="one reference perturbation per axis: "+", ".join(AXES))
     parser.add_argument("--mesh", type=Path, help="reference NPZ")
-    parser.add_argument("--depth", type=int, choices=range(5))
+    parser.add_argument("--depth", type=int, choices=range(5),
+                        help="boundary mesh subdivision depth (0-4, default 1; requires --mesh)")
     parser.add_argument("--archive", type=Path, help="replay pinned repository bench directory only")
     parser.add_argument("--out", type=Path, help="new output file (default stdout)")
     args = parser.parse_args(argv)
@@ -239,6 +249,6 @@ def uncertainty_main(argv):
         else:
             print(raw)
     except (ValueError, KeyError, TypeError, IndexError, AttributeError, OSError, BadZipFile, EOFError,
-            OverflowError) as exc:
+            OverflowError, zlib.error) as exc:
         parser.error(str(exc))
     return 0

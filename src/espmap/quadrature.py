@@ -7,7 +7,7 @@ def polygon(scores, values, atom, offset):
     """Clip the barycentric reference triangle by affine pairwise inequalities."""
     d = scores[:, atom, None] - scores + offset
     d[:, atom] = 0
-    if np.any(d.min(axis=0) > 0) or np.any(np.all(d[:, :atom] == 0, axis=0)):
+    if np.any(d.min(axis=0) > 0) or (np.all(offset == 0) and np.any(np.all(d[:, :atom] == 0, axis=0))):
         return 0., 0.
     poly = list(np.eye(3))
     for j in np.flatnonzero(d.max(axis=0) > 0):

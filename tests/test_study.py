@@ -191,3 +191,47 @@ class Study(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn(b"manifest drift", proc.stderr)
         self.assertFalse(proc.stdout)
+
+    def test_canonical_xc_aliases(self):
+        for spelling, canonical in (("b3lypg", "b3lyp"), ("m06-2x", "m062x"), ("cam-b3lyp", "camb3lyp")):
+            row = study.read(NATIVE[0])
+            row["settings"]["xc"] = spelling
+            row["key_fields"]["analysis"]["xc"] = canonical
+            row["analysis_key"] = hashlib.sha1(study.stable(row["key_fields"]["analysis"])).hexdigest()
+            out = study.records([study.stable(row)])
+            self.assertEqual(out["protocol"]["analysis"]["xc"], canonical)
+        for bad_xc in ("HYB_GGA_XC_B3LYP", "m06_2x"):
+            row = study.read(NATIVE[0])
+            row["settings"]["xc"] = bad_xc
+            with self.assertRaises(ValueError):
+                study.records([study.stable(row)])
+
+    def test_replay_validation_guards(self):
+        with self.assertRaises(ValueError):
+            study.records([])
+        with self.assertRaises(ValueError):
+            study.records(x for x in ())
+
+        def set_geom_method(r, val):
+            r["key_fields"]["analysis"]["geometry_method"] = val
+            r["analysis_key"] = hashlib.sha1(study.stable(r["key_fields"]["analysis"])).hexdigest()
+
+        for mutate in (
+            lambda r: r["input"].update(computed_smiles=""),
+            lambda r: r["input"].update(computed_smiles="   "),
+            lambda r: r["input"].update(computed_smiles=123),
+            lambda r: set_geom_method(r, ""),
+            lambda r: set_geom_method(r, "   "),
+            lambda r: set_geom_method(r, ["etkdg_mmff94s"]),
+            lambda r: r["geometry"].update(bonds=None),
+            lambda r: r["geometry"].update(bonds="0-1"),
+            lambda r: r["settings"].update(optimize=1),
+            lambda r: r["settings"].update(optimize="false"),
+            lambda r: r["provenance"].update(espmap_version=""),
+            lambda r: r["provenance"].update(espmap_version="   "),
+            lambda r: r["provenance"].update(espmap_version=None),
+        ):
+            row = study.read(NATIVE[0])
+            mutate(row)
+            with self.assertRaises(ValueError):
+                study.records([study.stable(row)])

@@ -123,14 +123,25 @@ def _modern():
 def test_audited_shape():
     assert not _problems(_modern(), "0.3.2")
     assert _problems(_modern(), "0.3.2", ["bench/acceptance_v0.3.1.json"])
-    acc = _modern()
-    s = acc["suite"]
-    s["passed"] -= 1
-    s.update(skipped=1, summary=f"{s['passed']} passed, 1 skipped, {s['xfailed']} xfailed in 1.00s")
-    s["audit"].update(passed=s["passed"], skips=_mod().OPTIONAL_SKIP.copy())
-    assert not _problems(acc, "0.3.2")
-    s["audit"]["skips"] = {"tests/test_fixtures.py::test_pinned_values_name_their_contract": "Skipped: dry"}
-    assert _problems(acc, "0.3.2")
+    opt_node, opt_reason = next(iter(_mod().OPTIONAL_SKIP.items()))
+    for reason in (opt_reason, "Skipped: " + opt_reason):
+        acc = _modern()
+        s = acc["suite"]
+        s["passed"] -= 1
+        s.update(skipped=1, summary=f"{s['passed']} passed, 1 skipped, {s['xfailed']} xfailed in 1.00s")
+        s["audit"].update(passed=s["passed"], skips={opt_node: reason})
+        assert not _problems(acc, "0.3.2")
+    for bad_skips in (
+        {opt_node: "Skipped: different reason"},
+        {"tests/test_fixtures.py::test_pinned_values_name_their_contract": "Skipped: " + opt_reason},
+        {"tests/test_fixtures.py::test_pinned_values_name_their_contract": "Skipped: dry"},
+    ):
+        acc = _modern()
+        s = acc["suite"]
+        s["passed"] -= 1
+        s.update(skipped=1, summary=f"{s['passed']} passed, 1 skipped, {s['xfailed']} xfailed in 1.00s")
+        s["audit"].update(passed=s["passed"], skips=bad_skips)
+        assert _problems(acc, "0.3.2")
 
 
 @pytest.mark.parametrize("mutate", [
@@ -299,3 +310,96 @@ def test_audit_detects_setup_skip(tmp_path, monkeypatch):
                                                 "-q", str(probe)], log=tmp_path/"probe.log")
     assert result["returncode"] == 0 and result["skipped"] == 1
     assert result["audit"]["finished"] == 2 and not result["audit"]["complete"]
+
+
+def test_release_audit_skip_matches_optional_skip(tmp_path, monkeypatch):
+    import sys
+    from bench import acceptance
+    mod = _mod()
+    opt_node, opt_reason = next(iter(mod.OPTIONAL_SKIP.items()))
+    probe = tmp_path / "test_skip_probe.py"
+    probe.write_text(
+        "import pytest\n"
+        f"def test_expected(): pytest.skip({opt_reason!r})\n"
+        "def test_other(): pytest.skip('unexpected reason')\n",
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("ESPMAP_FIXTURES", raising=False)
+    result = acceptance.run_suite(
+        "probe",
+        cmd=[sys.executable, "-m", "pytest", "-p", "bench.release_audit", "-q", str(probe)],
+        log=tmp_path / "probe.log",
+    )
+    skips = result["audit"]["skips"]
+    expected_reason = next(v for k, v in skips.items() if k.endswith("::test_expected"))
+    other_reason = next(v for k, v in skips.items() if k.endswith("::test_other"))
+    assert mod._skips_allowed({opt_node: expected_reason})
+    assert not mod._skips_allowed({opt_node: other_reason})
+    assert not mod._skips_allowed({"tests/other.py::test_expected": expected_reason})
+
+
+def test_acceptance_captures_commit_unconditionally_across_releases(tmp_path, monkeypatch):
+    import subprocess
+    import sys
+    import types
+    spec = importlib.util.spec_from_file_location("acceptance", _P.parent / "acceptance.py")
+    acc = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(acc)
+    head = subprocess.check_output(["git", "-C", str(_P.parents[1]), "rev-parse", "HEAD"],
+                                   text=True, encoding="utf-8").strip()
+    short_code = f"v0.3.2-1-g{head[:7]}"
+    stub = types.SimpleNamespace(
+        _BY_ID={cid: {} for cid in acc.SLOW},
+        _run=lambda case, d: Path(d).mkdir(parents=True, exist_ok=True),
+    )
+    monkeypatch.setitem(sys.modules, "test_ensemble_set", stub)
+    monkeypatch.delenv("ESPMAP_FIXTURES", raising=False)
+    monkeypatch.setattr(acc.em, "provenance", lambda: dict(
+        code=short_code, espmap_version="0.3.3", python="3", numpy="2", scipy=None,
+        scikit_image=None, pyscf=None, rdkit=None, threads=4, blas=None))
+    monkeypatch.setattr(acc, "suite_problems", lambda s, v: [])
+    monkeypatch.setattr(acc, "run_suite", lambda code: dict(_SUITE_OK, code=code, returncode=0,
+                                                            summary="1 passed in 0.01s"))
+    out = tmp_path / "acc_033.json"
+    acc.main(["--release", "0.3.3", "--work", str(tmp_path / "w"), "--out", str(out), "--suite"])
+    raw = out.read_bytes()
+    assert b"\r" not in raw
+    assert json.loads(raw.decode("utf-8"))["acceptance_commit"] == head
+    # Mismatched describe hash must fail before launching the suite.
+    bad_hash = ("0" if head[0] != "0" else "1") + head[1:7]
+    monkeypatch.setattr(acc.em, "provenance", lambda: dict(
+        code=f"v0.3.2-1-g{bad_hash}", espmap_version="0.3.3", python="3", numpy="2", scipy=None,
+        scikit_image=None, pyscf=None, rdkit=None, threads=4, blas=None))
+    monkeypatch.setattr(acc, "run_suite", lambda code: pytest.fail("suite must not run on bad commit"))
+    with pytest.raises(SystemExit) as err:
+        acc.main(["--release", "0.3.3", "--work", str(tmp_path / "w2"),
+                  "--out", str(tmp_path / "bad.json"), "--suite"])
+    assert err.value.code == 2
+
+
+def test_release_census_matches_live_collection():
+    """Fail fast in CI whenever tests are added/renamed without updating CENSUS/XFAIL."""
+    import os
+    import re
+    import subprocess
+    import sys
+    env = dict(os.environ, PYTEST_DISABLE_PLUGIN_AUTOLOAD="1")
+    env.pop("PYTEST_ADDOPTS", None)
+    env.pop("PYTEST_PLUGINS", None)
+    env.pop("ESPMAP_FIXTURES", None)
+    proc = subprocess.run(
+        [sys.executable, "-m", "pytest", "-p", "no:cacheprovider", "-p", "bench.release_audit",
+         "--collect-only", "--runslow", "-q"],
+        cwd=_P.parents[1], env=env, capture_output=True, text=True, encoding="utf-8",
+    )
+    assert proc.returncode == 0, proc.stdout + "\n" + proc.stderr
+    m = re.search(
+        r"Collected inventory: \((\d+), '([0-9a-f]{64})'\) \((\d+), '([0-9a-f]{64})'\)",
+        proc.stdout,
+    )
+    assert m, proc.stdout
+    got = ((int(m[1]), m[2]), (int(m[3]), m[4]))
+    mod = _mod()
+    assert got == (mod.CENSUS, mod.XFAIL), (
+        f"Release collection inventory drifted: got {got!r}, pinned {(mod.CENSUS, mod.XFAIL)!r}"
+    )

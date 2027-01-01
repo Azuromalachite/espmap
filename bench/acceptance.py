@@ -36,7 +36,7 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE.parent / "tests"))
 import esp_map as em  # noqa: E402
 
-from bench.check_release import SLOW, SUITE, problems, summary_counts, suite_problems  # noqa: E402
+from bench.check_release import SLOW, SUITE, commit_of, problems, summary_counts, suite_problems  # noqa: E402
 
 
 def member_codes(case_dir):
@@ -75,7 +75,7 @@ def run_suite(code, cmd=None, log=None, heartbeat_s=300):
     log = Path(log or HERE / f"suite_{code}.log")
     t0 = time.time()
     lines, done = [], threading.Event()
-    with tempfile.TemporaryDirectory() as tmp, open(log, "a", encoding="utf-8", buffering=1) as f:
+    with tempfile.TemporaryDirectory() as tmp, open(log, "a", encoding="utf-8", newline="\n", buffering=1) as f:
         audit_file = Path(tmp)/"audit.json"
         env["ESPMAP_SUITE_AUDIT"] = str(audit_file)
         def write(s):
@@ -88,7 +88,7 @@ def run_suite(code, cmd=None, log=None, heartbeat_s=300):
         write(f"start {datetime.datetime.now().isoformat(timespec='seconds')} code {code}: {' '.join(cmd)}")
         threading.Thread(target=beat, daemon=True).start()
         p = subprocess.Popen(cmd, cwd=HERE.parent, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                             env=env)
+                             encoding="utf-8", env=env)
         for line in p.stdout:
             line = line.rstrip("\n")
             lines.append(line)
@@ -137,9 +137,11 @@ def main(argv=None):
         if a.release == "0.3.2":
             from bench.release_stage import verify
             verify(HERE.parent, a.release)
-            commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=HERE, text=True).strip()
-            if not code.endswith("-g" + commit[:12]) or code.startswith("v"+a.release+"-"):
-                ap.error("require a clean pre-tag candidate matching HEAD")
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=HERE, text=True,
+                                         encoding="utf-8").strip()
+        short = commit_of(code)
+        if not short or not commit.startswith(short) or code.startswith("v" + a.release + "-"):
+            ap.error("require a clean pre-tag candidate matching HEAD")
     suite = None
     if a.suite:
         print(f"full suite (--runslow), progress in bench/suite_{code}.log ...", flush=True)
@@ -192,7 +194,7 @@ def main(argv=None):
         cases=cases)
     if commit:
         rec["acceptance_commit"] = commit
-    with out.open("x", encoding="utf-8") as handle:
+    with out.open("x", encoding="utf-8", newline="\n") as handle:
         print(json.dumps(rec, indent=1), file=handle)
     suite_ok = suite is None or suite.get("returncode") == 0
     if suite is not None and not a.only:

@@ -74,6 +74,28 @@ class Integration(unittest.TestCase):
                                    r["refined"]["mean"]-r["original"]["mean"])
         self.assertFalse(x["claims_allowed"])
 
+    def test_clipped_shifted_zero_does_not_false_tiebreak(self):
+        # Unshifted scores strictly favor atom 0 (scores[:, 1] - scores[:, 0] == +0.25),
+        # while the outer shift (-0.25) makes d[:, 0] == 0 everywhere. That shifted zero
+        # must NOT trigger the atom < j exact tie-break (otherwise shell falsely drops to 0).
+        scores = np.array([[0., .25], [0., .25], [0., .25]])
+        values = np.array([1., 1., 1.])
+        frac, integ, shell = mb.clipped(scores, values, 1, np.array([.5, 1.]), .5)
+        self.assertEqual(frac, 0.)
+        self.assertEqual(integ, 0.)
+        self.assertAlmostEqual(shell, 1.)
+        # Converse: unshifted scores strictly favor atom 1 (-0.25), inner shift (+0.25) hits 0.
+        scores2 = np.array([[.25, 0.], [.25, 0.], [.25, 0.]])
+        frac2, _, shell2 = mb.clipped(scores2, values, 1, np.array([1.5, 1.]), .5)
+        self.assertAlmostEqual(frac2, 1.)
+        self.assertAlmostEqual(shell2, 0.)
+        # Exact unshifted tie (offset == 0) still breaks in favor of lower index (partition of unity).
+        tied = np.zeros((3, 2))
+        f0, _ = mb.polygon(tied, values, 0, 0.)
+        f1, _ = mb.polygon(tied, values, 1, 0.)
+        self.assertAlmostEqual(f0, 1.)
+        self.assertEqual(f1, 0.)
+
 
 class Decision(unittest.TestCase):
     def test_corner_oracle(self):

@@ -55,10 +55,13 @@ is null, with no substitution of a zero potential or deletion of a frame.
 
 Supply a variant with `--variant basis variant.json`, for example. Repeat
 the option for different axes. Only one variant per axis is supported.
-Every non-geometry variant must retain the exact saved coordinates.
+Every non-geometry variant must retain the exact saved coordinates and
+`geometry_method` (the `optimize` flag may differ so fixed-geometry
+variants can be computed from an `--optimize`d reference).
 Multiple changed axes, different builds, invalid support metadata and
-conflicting identity or analysis keys fail closed. The validator requires
-canonical functional spelling. A geometry-source contrast can include a
+conflicting identity or analysis keys fail closed. The validator maps
+canonical PySCF functional spellings (`b3lypg`, `m06-2x`, `cam-b3lyp`)
+and rejects unknown aliases. A geometry-source contrast can include a
 change of basin. Solvent rows report both settings so that a change in the
 reaction-field convention remains visible.
 
@@ -72,13 +75,15 @@ or bound yields an unmeasured component with diagnostic detail.
 
 The archive report reads four byte-pinned JSONL files. It returns signed
 second-minus-first shifts with source hashes and row settings. The 88
-pairs include 3 functional, 2 basis, 4 solvent, 14 geometry-source and
+pairs include 3 functional, 2 basis, 8 solvent, 10 geometry-source and
 65 grid contrasts. The chlorobenzene error-budget baseline is idealised
-B3LYP/def2-TZVP at 0.26 bohr. The solvent series uses the polarised solute
-alone. Anion extrema compare MMFF and DFT geometries within a medium.
-Grid site means use legacy labels and compare 0.20 and 0.16 with 0.26
-bohr, retaining only supported pairs. See [study replay](study.md) for
-the full panel context. These historical rows have limited provenance
+B3LYP/def2-TZVP at 0.26 bohr. The solvent series reports both the
+polarised-solute-only convention and the counter-evidence with the PCM
+reaction field included. Anion extrema compare MMFF and DFT geometries
+within a medium, excluding electronically unbound gas-phase rows
+(`homo_eV > 0`). Grid site means use legacy labels and compare 0.20 and
+0.16 with 0.26 bohr, retaining only supported pairs. See [study replay](study.md)
+for the full panel context. These historical rows have limited provenance
 and cannot supply missing components for another molecule.
 
 No combined error bar, independent-sample interpretation, uncertainty

@@ -83,11 +83,25 @@ def case_problems(cases, code, computed):
 # Reviewed separately via --collect-only. Never learn these values from a receipt.
 CENSUS = (1682, "c2b3fdab6c29ade6a745566728b8d29244df64a859fd93c93b460d29032c2b56")
 XFAIL = (17, "9deb256979ac0b0915a83ffff797ce7b431e576c7d18a8e2442f6853f363ab33")
+RELEASE_PINS = {
+    "0.3.2": (CENSUS, XFAIL),
+}
 
 
 # The four-member stub plan need not contain a folded member on every RDKit build.
 OPTIONAL_SKIP = {"tests/test_ensemble_runner.py::test_an_excluded_folded_member_makes_the_ensemble_biased":
-                 "Skipped: no folded member in this plan"}
+                 "no folded member in this plan"}
+
+
+def _skips_allowed(skips):
+    if not isinstance(skips, dict):
+        return False
+    if not skips:
+        return True
+    if set(skips) != set(OPTIONAL_SKIP):
+        return False
+    return all(isinstance(reason, str) and OPTIONAL_SKIP[node] in reason
+               for node, reason in skips.items())
 
 
 def summary_counts(summary, *, diagnostic=False):
@@ -126,16 +140,17 @@ def suite_problems(s, version):
     if not counts or any(type(s.get(k)) is not int or s[k] != v for k, v in counts.items()):
         return ["suite summary disagrees with counts"]
     a = s.get("audit")
+    census, xfail = RELEASE_PINS.get(version, (CENSUS, XFAIL))
     expected = sorted(x["id"] for x in json.loads(
         (ROOT/"tests/data/ensemble/manifest.json").read_text(encoding="utf-8"))["cases"]
                       if x["cost"] == "slow")
     if (not isinstance(a, dict) or a.get("complete") is not True or a.get("release_passed") != expected
             or any(type(a.get(k)) is not int for k in ("collected", "selected", "finished", "deselected"))
-            or a["deselected"] or not a["collected"] == a["selected"] == a["finished"] == CENSUS[0]
-            or a.get("census") != CENSUS[1] or a.get("expected_failures") != XFAIL[1]
+            or a["deselected"] or not a["collected"] == a["selected"] == a["finished"] == census[0]
+            or a.get("census") != census[1] or a.get("expected_failures") != xfail[1]
             or any(type(a.get(k)) is not int or a[k] != counts[k] for k in ("passed", "xfailed"))
-            or a.get("skips") not in ({}, OPTIONAL_SKIP) or len(a["skips"]) != counts["skipped"]
-            or counts["xfailed"] != XFAIL[0] or counts["passed"] != CENSUS[0] - XFAIL[0] - counts["skipped"]
+            or not _skips_allowed(a.get("skips")) or len(a["skips"]) != counts["skipped"]
+            or counts["xfailed"] != xfail[0] or counts["passed"] != census[0] - xfail[0] - counts["skipped"]
             or any(counts[k] for k in ("xpassed", "failed", "errors"))):
         return ["incomplete or filtered suite audit"]
     return []
