@@ -1,0 +1,398 @@
+{
+ "schema": "espmap.acceptance/1",
+ "target_release": "0.3.2",
+ "acceptance_code": "v0.3.1-25-g979891ca03a2",
+ "declared_code_version": "0.3.2",
+ "member_compute_codes": [
+  "v0.3.1-25-g979891ca03a2"
+ ],
+ "self_contained": true,
+ "environment": {
+  "python": "3.12.16",
+  "numpy": "2.5.5",
+  "scipy": "1.18.1",
+  "scikit_image": "0.26.0",
+  "pyscf": "2.15.1",
+  "rdkit": "2026.9.3",
+  "threads": 16,
+  "blas": null
+ },
+ "all_pass": true,
+ "suite": {
+  "code": "v0.3.1-25-g979891ca03a2",
+  "command": "python3 -m pytest -p no:cacheprovider -p bench.release_audit --runslow -v --durations=30",
+  "argv": [
+   "python3",
+   "-m",
+   "pytest",
+   "-p",
+   "no:cacheprovider",
+   "-p",
+   "bench.release_audit",
+   "--runslow",
+   "-v",
+   "--durations=30"
+  ],
+  "audit": {
+   "census": "90662f6b0d5c8f40383272d38cd9a0053865c8e34f3da662324064a18837a75b",
+   "collected": 1695,
+   "complete": true,
+   "deselected": 0,
+   "expected_failures": "9deb256979ac0b0915a83ffff797ce7b431e576c7d18a8e2442f6853f363ab33",
+   "finished": 1695,
+   "passed": 1677,
+   "release_passed": [
+    "C1",
+    "C10",
+    "C11",
+    "C12",
+    "C2",
+    "C3",
+    "C4",
+    "C5",
+    "C6",
+    "C7",
+    "E1",
+    "E10",
+    "E11",
+    "E19",
+    "E2",
+    "E3",
+    "E4",
+    "E5",
+    "E6",
+    "E7",
+    "E9"
+   ],
+   "selected": 1695,
+   "skips": {
+    "tests/test_ensemble_runner.py::test_an_excluded_folded_member_makes_the_ensemble_biased": "Skipped: no folded member in this plan"
+   },
+   "xfailed": 17
+  },
+  "returncode": 0,
+  "wall_s": 4047.2,
+  "summary": "1677 passed, 1 skipped, 17 xfailed, 104 warnings, 38 subtests passed in 4046.83s (1:07:26)",
+  "log": "suite_v0.3.1-25-g979891ca03a2.log",
+  "passed": 1677,
+  "failed": 0,
+  "errors": 0,
+  "skipped": 1,
+  "xfailed": 17,
+  "xpassed": 0
+ },
+ "cases": {
+  "E1": {
+   "verdict": "PASS",
+   "wall_s": 2.9,
+   "member_compute_codes": {
+    "v0.3.1-25-g979891ca03a2": [
+     "conf_00"
+    ]
+   },
+   "ensemble_key": "5628ba07bdf87b7c0c87d46b2f80ea5b86cd339f",
+   "analysis_key": "7bd60a2a94519eded4611f68cb62c091905d4582",
+   "k": [
+    10,
+    1
+   ],
+   "excluded": {},
+   "folded": 0,
+   "relabelled": 0,
+   "converged": null,
+   "not_converged": 0,
+   "not_judgeable": 36,
+   "kish_n": null,
+   "validity": {
+    "members": true,
+    "convergence": null,
+    "unbiased": true
+   }
+  },
+  "E2": {
+   "verdict": "PASS",
+   "wall_s": 7.8,
+   "member_compute_codes": {
+    "v0.3.1-25-g979891ca03a2": [
+     "conf_00",
+     "conf_01"
+    ]
+   },
+   "ensemble_key": "72f03cc8aaf332e2c825b041443fa6b5ff9f454e",
+   "analysis_key": "7bd60a2a94519eded4611f68cb62c091905d4582",
+   "k": [
+    10,
+    2
+   ],
+   "excluded": {},
+   "folded": 0,
+   "relabelled": 0,
+   "converged": null,
+   "not_converged": 0,
+   "not_judgeable": 48,
+   "kish_n": null,
+   "validity": {
+    "members": true,
+    "convergence": null,
+    "unbiased": true
+   }
+  },
+  "E3": {
+   "verdict": "PASS",
+   "wall_s": 259.6,
+   "member_compute_codes": {
+    "v0.3.1-25-g979891ca03a2": [
+     "conf_00",
+     "conf_01",
+     "conf_02",
+     "conf_03",
+     "conf_04",
+     "conf_05",
+     "conf_06",
+     "conf_07",
+     "conf_08",
+     "conf_09"
+    ]
+   },
+   "ensemble_key": "8c4b40c1f26d74dcbed19b3e4bfd483d9508ca01",
+   "analysis_key": "7bd60a2a94519eded4611f68cb62c091905d4582",
+   "k": [
+    10,
+    10
+   ],
+   "excluded": {},
+   "folded": 1,
+   "relabelled": 0,
+   "converged": false,
+   "not_converged": 59,
+   "not_judgeable": 12,
+   "kish_n": null,
+   "validity": {
+    "members": true,
+    "convergence": false,
+    "unbiased": true
+   }
+  },
+  "E4": {
+   "verdict": "PASS",
+   "wall_s": 546.7,
+   "member_compute_codes": {
+    "v0.3.1-25-g979891ca03a2": [
+     "conf_00",
+     "conf_01",
+     "conf_02",
+     "conf_03",
+     "conf_04",
+     "conf_05",
+     "conf_06",
+     "conf_07",
+     "conf_08",
+     "conf_09"
+    ]
+   },
+   "ensemble_key": "58149c9cdd8c20d3ebca90cf4d583589b38fc257",
+   "analysis_key": "7bd60a2a94519eded4611f68cb62c091905d4582",
+   "k": [
+    10,
+    10
+   ],
+   "excluded": {},
+   "folded": 2,
+   "relabelled": 0,
+   "converged": false,
+   "not_converged": 7,
+   "not_judgeable": 14,
+   "kish_n": null,
+   "validity": {
+    "members": true,
+    "convergence": false,
+    "unbiased": true
+   }
+  },
+  "E5": {
+   "verdict": "PASS",
+   "wall_s": 542.7,
+   "member_compute_codes": {
+    "v0.3.1-25-g979891ca03a2": [
+     "conf_00",
+     "conf_02",
+     "conf_03",
+     "conf_04",
+     "conf_05",
+     "conf_06",
+     "conf_07",
+     "conf_08"
+    ]
+   },
+   "ensemble_key": "939157e2ef3d775ee4506e4300868dc92378b21b",
+   "analysis_key": "7bd60a2a94519eded4611f68cb62c091905d4582",
+   "k": [
+    10,
+    8
+   ],
+   "excluded": {
+    "conf_01": "MEMBER_RUN_FAILED",
+    "conf_09": "MEMBER_RUN_FAILED"
+   },
+   "folded": 0,
+   "relabelled": 0,
+   "converged": false,
+   "not_converged": 2,
+   "not_judgeable": 14,
+   "kish_n": null,
+   "validity": {
+    "members": false,
+    "convergence": false,
+    "unbiased": false
+   }
+  },
+  "E6": {
+   "verdict": "PASS",
+   "wall_s": 7.0,
+   "member_compute_codes": {
+    "v0.3.1-25-g979891ca03a2": [
+     "conf_00",
+     "conf_01"
+    ]
+   },
+   "ensemble_key": "1b59ccf4feb45141d1ccd13ab598c17ffb97e4a1",
+   "analysis_key": "7bd60a2a94519eded4611f68cb62c091905d4582",
+   "k": [
+    10,
+    2
+   ],
+   "excluded": {},
+   "folded": 0,
+   "relabelled": 0,
+   "converged": null,
+   "not_converged": 0,
+   "not_judgeable": 36,
+   "kish_n": null,
+   "validity": {
+    "members": true,
+    "convergence": null,
+    "unbiased": true
+   }
+  },
+  "E7": {
+   "verdict": "PASS",
+   "wall_s": 329.5,
+   "member_compute_codes": {
+    "v0.3.1-25-g979891ca03a2": [
+     "conf_00",
+     "conf_01",
+     "conf_02",
+     "conf_03",
+     "conf_04",
+     "conf_05",
+     "conf_06",
+     "conf_07",
+     "conf_08",
+     "conf_09",
+     "conf_10",
+     "conf_11",
+     "conf_12",
+     "conf_13",
+     "conf_14",
+     "conf_15",
+     "conf_16",
+     "conf_17",
+     "conf_18",
+     "conf_19"
+    ]
+   },
+   "ensemble_key": "4bd5e39a4ed7568d8a55b5ada2ec7c9ad860e868",
+   "analysis_key": "c0574a1eef0843770ab3b38c5d7e957d55fea959",
+   "k": [
+    20,
+    20
+   ],
+   "excluded": {},
+   "folded": 0,
+   "relabelled": 8,
+   "converged": true,
+   "not_converged": 0,
+   "not_judgeable": 5,
+   "kish_n": null,
+   "validity": {
+    "members": true,
+    "convergence": true,
+    "unbiased": true
+   }
+  },
+  "E10": {
+   "verdict": "PASS",
+   "wall_s": 74.2,
+   "member_compute_codes": {
+    "v0.3.1-25-g979891ca03a2": [
+     "conf_00",
+     "conf_01"
+    ]
+   }
+  },
+  "E11": {
+   "verdict": "PASS",
+   "wall_s": 241.2,
+   "member_compute_codes": {
+    "v0.3.1-25-g979891ca03a2": [
+     "conf_00",
+     "conf_01",
+     "conf_02",
+     "conf_03",
+     "conf_04",
+     "conf_05"
+    ]
+   },
+   "ensemble_key": "4bea82494f193069eeff2900365bf9da5ae74588",
+   "analysis_key": "de939043811f1690937141bc7d83628409229f44",
+   "k": [
+    6,
+    6
+   ],
+   "excluded": {},
+   "folded": 0,
+   "relabelled": 0,
+   "converged": false,
+   "not_converged": 2,
+   "not_judgeable": 6,
+   "kish_n": 2.233983180499474,
+   "validity": {
+    "members": true,
+    "convergence": false,
+    "unbiased": true
+   }
+  },
+  "E19": {
+   "verdict": "PASS",
+   "wall_s": 23.0,
+   "member_compute_codes": {
+    "v0.3.1-25-g979891ca03a2": [
+     "conf_00",
+     "conf_01",
+     "conf_02",
+     "conf_03",
+     "conf_04"
+    ]
+   },
+   "ensemble_key": "f01e7c3905d5576d9e3a83d9f411356b52c7c6dd",
+   "analysis_key": "7bd60a2a94519eded4611f68cb62c091905d4582",
+   "k": [
+    10,
+    5
+   ],
+   "excluded": {},
+   "folded": 0,
+   "relabelled": 0,
+   "converged": false,
+   "not_converged": 10,
+   "not_judgeable": 3,
+   "kish_n": null,
+   "validity": {
+    "members": true,
+    "convergence": false,
+    "unbiased": true
+   }
+  }
+ },
+ "acceptance_commit": "979891ca03a29d1c74b97e4d9579660db58fccbe"
+}

@@ -9,7 +9,7 @@ import sys
 # so its records carry a released version that `espmap compare` can identify
 # (a dev build compares only with records of its own commit, R7-7)
 NOTEBOOK_REF = "master"
-BRANCH = "v0.3.1"
+BRANCH = "v0.3.2"
 cells = []
 
 

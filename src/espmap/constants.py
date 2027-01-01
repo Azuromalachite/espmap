@@ -156,7 +156,7 @@ WHAT THIS IS AND IS NOT
 
 
 # Kept in sync with root esp_map.__version__ (verified at import and in tests).
-__version__ = "0.3.2.dev0"
+__version__ = "0.3.2"
 
 
 BOHR = 0.52917721092
@@ -279,7 +279,7 @@ MEASUREMENT_CONTRACTS = {
 
 # Every release and the contract its numbers keep. v0.2.x declares none:
 # its records do not compare with any other build's.
-CONTRACT_BY_RELEASE = {"0.3.0": "espmap.numeric/1", "0.3.1": "espmap.numeric/1"}
+CONTRACT_BY_RELEASE = {"0.3.0": "espmap.numeric/1", "0.3.1": "espmap.numeric/1", "0.3.2": "espmap.numeric/1"}
 
 
 # per-site-spec P2 (docs/per-site-spec.md). Atom maps and caller-defined
