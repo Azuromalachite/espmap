@@ -277,3 +277,75 @@ body-frame y coordinate **in Å**, invariant under swapping the two
 oxygen positions. Read these gaps only within the synthetic control.
 They test whether sampling can break symmetry and cannot determine the
 physical origin or size of a nitrite error. No electronic field is generated.
+
+## Fractional ownership preview
+
+Run the experimental reader on an existing record and its matching mesh.
+The nitrite fixture has labels O2 and O3. It differs from the symmetric
+grid archive and its N–O lengths differ slightly. Do not equalize these sites.
+
+```sh
+D=fixtures/records/nitrite
+python -m espmap.fractional --saved "$D.json" "$D.npz" --site O2 --depth 2 --benchmark
+python -m espmap.fractional --controls
+```
+
+### Saved fields and migration
+
+The separate `espmap.fractional/1` JSON document retains the original
+record and mesh digests. It reuses the existing site reader's validation,
+including atom ownership, moments and geometry. Each rule reports the
+stored centroid mean, depth-zero fractional preview and refined mean.
+Area is in Å² and potential in kcal/mol. Missing support yields nulls.
+
+The preview uses bounded batches of faces. A single cutting plane isolates
+one vertex. Products of the two edge interpolation fractions give that
+corner's area fraction. Its integrated potential is its area times the
+mean of its three interpolated vertex values. Use the complement for the
+other side and polygon clipping for multiple competing cuts. Aggregate
+area and integral over the selected atoms before division.
+
+For nearest nucleus, squared distance differences are affine, so the
+cuts are exact on a fixed linear triangle apart from roundoff. For
+radius-scaled ownership the preview linearizes the differences. Use
+the refined result with its own integration interval. The existing
+quadrature encloses curved boundaries using inner and outer cells from
+a bound on squared-distance interpolation error. Depth 0 through 4
+subdivides unresolved regions. Null intervals mean insufficient support.
+The interval covers only integration on the saved linear field. It
+excludes roundoff, mesh construction and electronic-model errors.
+
+Optional benchmarking records elapsed seconds and peak Python-traced
+allocations in bytes, separately for centroid ownership, the selected
+fractional calculation and the entire validation and refinement call.
+Those operations have different scopes. These single-run measurements
+include tracing overhead and do not measure process RSS.
+
+Centroid records, analysis keys, the numerical contract and comparison
+decisions remain unchanged. Never substitute a preview for a registered
+measurement. Promoting fractional ownership would require a separate
+numerical contract, independently regenerated fixtures, explicit key
+separation and release review. This preview performs no migration.
+
+### Synthetic controls
+
+The `espmap.fractional-controls/1` report preserves per-sample gaps.
+The two method columns are centroid and depth-zero fractional preview.
+Every scalar here is in Å. No electrostatic fields are computed.
+
+- Phase and rotation controls repeat the symmetric body-y tests above
+  on identical triangles for both methods. The target gap is zero.
+- For signal recovery, sample a sphere and a spheroid of revolution
+  with axial radius R = 2.4 Å and transverse radius b = 2.4 or 1.9 Å.
+  The scalar x²/R + 0.001x deliberately breaks symmetry. Outer sites
+  are at ±1.2 Å on the x-axis. The central site is at zero.
+- Solve the continuous cap boundary by equating the weighted squared
+  distances on the analytic surface. Integrate each cap independently
+  over axial position with area weight proportional to
+  sqrt(1 + (b²/R² − 1)(x/R)²). The nearest-nucleus sphere has exact
+  means 1.0485 and 1.0515 Å. The independent target includes curvature
+  and therefore tests more than integration on the sampled mesh.
+- Score signed-gap RMSE, wrong signs (including ties) and shared-mean
+  RMSE over 16 grid phases at each spacing. Small gap alone is not
+  an accuracy criterion. These deterministic controls do not estimate
+  a chemical error rate.

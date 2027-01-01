@@ -185,6 +185,15 @@
         "matplotlib",
         "plotly"
       ]
+    },
+    "fractional": {
+      "layer": 5,
+      "forbidden_imports": [
+        "pyscf",
+        "rdkit",
+        "matplotlib",
+        "plotly"
+      ]
     }
   }
 }
