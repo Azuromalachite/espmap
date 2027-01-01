@@ -81,7 +81,7 @@ def case_problems(cases, code, computed):
 
 
 # Reviewed separately via --collect-only. Never learn these values from a receipt.
-CENSUS = (1710, "c72bb739212bfe901ab6548ea4dcb08af923d441760ccaecc99634df7ff5dede")
+CENSUS = (1715, "b14220006a1f55cf5c83c88e8b40f2858918575754136b449f60abbfe6461df9")
 XFAIL = (17, "9deb256979ac0b0915a83ffff797ce7b431e576c7d18a8e2442f6853f363ab33")
 RELEASE_PINS = {
     # Historical receipts must remain independent of the live collection.

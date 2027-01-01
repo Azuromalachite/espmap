@@ -166,6 +166,16 @@
         "skimage",
         "plotly"
       ]
+    },
+    "uq": {
+      "layer": 6,
+      "forbidden_imports": [
+        "pyscf",
+        "rdkit",
+        "matplotlib",
+        "skimage",
+        "plotly"
+      ]
     }
   }
 }

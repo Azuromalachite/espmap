@@ -157,3 +157,67 @@ Use `--synthetic` for constructed controls.
   against Trimesh with processing disabled. JSON reports its version
   and maximum face-area discrepancy. This tests geometry arithmetic on
   the same saved field. It cannot validate the field across solvers.
+
+## Uncertainty stress test
+
+Run from the checkout. The result is a separate `espmap.uq/1` JSON report.
+
+```sh
+D=fixtures/records/Z3Z13-18OAc
+python -m espmap.uq \
+  --pair "${D}_extended.json" "${D}_extended.npz" \
+  --pair "${D}_folded.json" "${D}_folded.npz" \
+  --site "head O" --depth 2 --hydrogen 1.15 --archive bench
+```
+
+Use `--synthetic` for constructed tests. Evidence labels in the embedded
+baseline describe only its inputs. Alternative rules are sensitivity
+calculations. All results are descriptive and cannot authorize resolution.
+
+### Reading the report
+
+1. **RADII.** Compare nearest nucleus and radius-scaled assignment.
+   The latter uses 1.20 Å for H and a 1.09 Å alternative motivated by
+   [Rowland and Taylor as discussed by Mantina et al.](https://doi.org/10.1021/jp8111556).
+   Only H changes. Repeat `--hydrogen` for additional samples between
+   0.9 and 1.5 Å. This input range is a software limit. Opposite-sign
+   neighbors flag sampled intervals strictly on opposite sides of zero.
+   No interpolation, monotonicity or continuous-radius guarantee is assumed.
+2. **GRID.** The optional hash-checked archive supplies three spacings
+   (0.26, 0.20 and 0.16 bohr). Reversal and growing correction flags can
+   overlap. Fit a diagnostic limit only for decreasing, same-sign
+   corrections consistent with a single power law of order 0.5–4.
+   Three points cannot validate that model. See the
+   [grid convergence guidance](https://www.grc.nasa.gov/www/wind/valid/tutorial/spatconv.html).
+3. **EXACT.** For sorted vertex potentials a < b < c, the area CDF between
+   a and b is (t−a)²/((b−a)(c−a)). Above b use one minus the corresponding
+   upper cap. Repeated knots use linear derivative jumps or point masses.
+   Integrate the absolute difference of normalized CDFs between knots,
+   splitting at roots. Check endpoint closure and the signed mean identity.
+   This integrates the piecewise-linear model analytically up to floating
+   point error. It does not bound error in the source field. Negative
+   fractions exclude exact zeros. Face-mean comparators remain visible.
+4. **ADVERSARY.** With independent additive errors of magnitude at most
+   ε on each site mean, B−A can move by 2ε. The reported offsets bring
+   the nearest sampled interval edge to zero. This is a mathematical
+   sensitivity threshold. It need not be a realizable electronic change.
+5. **COV.** Give each tested convention equal weight. Compare the SD of
+   paired differences with the zero-covariance SD and the bounds
+   |SD(A)−SD(B)| to SD(A)+SD(B). These depend on the sampled conventions
+   and are not physical probabilities or additional errors to add.
+6. **CAL.** Hold out a whole molecule. Center each interval on its 0.20
+   value and use the largest absolute 0.16 minus 0.20 discrepancy from
+   the other molecules as half-width. Check against 0.16. Report hits,
+   width and worst discrepancy by molecule. This small, clustered replay
+   has no nominal coverage guarantee. The finer grid is a proxy, not ground
+   truth. See [Pernot on uncertainty validation](https://pubmed.ncbi.nlm.nih.gov/36243522/).
+7. **IDENTIFY.** Report the hull of sampled integration intervals and a
+   lower bound on their spread. Missing support suppresses the hull.
+   A gap in the hull need not be attainable. Atom-specific causal attribution
+   and predictive reliability remain UNDERIDENTIFIED and INSUFFICIENT_EVIDENCE.
+8. **REPORT.** NUMERICALLY_CONVERGED means every sampled integration
+   bound meets `--tolerance` (default 0.005 kcal/mol). DIRECTION_STABLE
+   requires the hull to exclude zero. CONVENTION_SENSITIVE means even
+   the minimum spread exceeds `--material` (default 0.01 kcal/mol).
+   Both defaults are illustrative screening choices. Neither establishes
+   chemical significance. No grid control transfers to a new molecule.
