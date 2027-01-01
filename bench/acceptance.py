@@ -24,7 +24,11 @@ pass --out to write elsewhere).
 import argparse
 import json
 import sys
+import os
+import subprocess
 import time
+import shlex
+import tempfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -32,7 +36,7 @@ sys.path.insert(0, str(HERE.parent))
 sys.path.insert(0, str(HERE.parent / "tests"))
 import esp_map as em  # noqa: E402
 
-SLOW = ("E1", "E2", "E3", "E4", "E5", "E6", "E7", "E10", "E11", "E19")
+from bench.check_release import SLOW, SUITE, commit_of, problems, summary_counts, suite_problems  # noqa: E402
 
 
 def member_codes(case_dir):
@@ -46,7 +50,7 @@ def member_codes(case_dir):
     return out
 
 
-SUITE = ["-m", "pytest", "-p", "no:cacheprovider", "--runslow", "-v", "--durations=30"]
+
 
 
 def run_suite(code, cmd=None, log=None, heartbeat_s=300):
@@ -58,15 +62,22 @@ def run_suite(code, cmd=None, log=None, heartbeat_s=300):
     heartbeat_s seconds, so a silent hang can be told from a slow test. The
     v0.3.1 release run printed nothing for hours."""
     import datetime
-    import os
-    import re
-    import subprocess
     import threading
-    cmd = cmd or [sys.executable, *SUITE]
+    canonical = cmd is None
+    cmd = list(map(str, cmd)) if cmd is not None else [sys.executable, *SUITE]
+    if "ESPMAP_FIXTURES" in os.environ:
+        raise ValueError("unset ESPMAP_FIXTURES before acceptance")
+    env = dict(os.environ, PYTHONUNBUFFERED="1", PYTEST_DISABLE_PLUGIN_AUTOLOAD="1", PY_COLORS="0")
+    env["ESPMAP_REQUIRE_CENSUS"] = "1" if canonical else "0"
+    env.pop("FORCE_COLOR", None)
+    env.pop("PYTEST_ADDOPTS", None)
+    env.pop("PYTEST_PLUGINS", None)
     log = Path(log or HERE / f"suite_{code}.log")
     t0 = time.time()
     lines, done = [], threading.Event()
-    with open(log, "a", encoding="utf-8", buffering=1) as f:
+    with tempfile.TemporaryDirectory() as tmp, open(log, "a", encoding="utf-8", newline="\n", buffering=1) as f:
+        audit_file = Path(tmp)/"audit.json"
+        env["ESPMAP_SUITE_AUDIT"] = str(audit_file)
         def write(s):
             f.write(s + "\n")
 
@@ -77,7 +88,7 @@ def run_suite(code, cmd=None, log=None, heartbeat_s=300):
         write(f"start {datetime.datetime.now().isoformat(timespec='seconds')} code {code}: {' '.join(cmd)}")
         threading.Thread(target=beat, daemon=True).start()
         p = subprocess.Popen(cmd, cwd=HERE.parent, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                             env={**os.environ, "PYTHONUNBUFFERED": "1"})
+                             encoding="utf-8", env=env)
         for line in p.stdout:
             line = line.rstrip("\n")
             lines.append(line)
@@ -85,11 +96,11 @@ def run_suite(code, cmd=None, log=None, heartbeat_s=300):
         returncode = p.wait()
         done.set()
         write(f"end {datetime.datetime.now().isoformat(timespec='seconds')} returncode {returncode}")
+        audit = json.loads(audit_file.read_text(encoding="utf-8")) if audit_file.exists() else None
     last = next((line for line in reversed(lines) if " in " in line), "")
-    n = {k: int(m[1]) if (m := re.search(rf"(\d+) {k}", last)) else 0
-         for k in ("passed", "failed", "errors", "skipped", "xfailed", "xpassed")}
-    n["errors"] += int(m[1]) if (m := re.search(r"(\d+) error\b", last)) else 0
-    return dict(code=code, command=" ".join(["pytest", *SUITE[2:]]), returncode=returncode,
+    n = summary_counts(last.strip("= "), diagnostic=True) or dict.fromkeys(
+        ("passed", "failed", "errors", "skipped", "xfailed", "xpassed"), 0)
+    return dict(code=code, command=shlex.join(cmd), argv=cmd, audit=audit, returncode=returncode,
                 wall_s=round(time.time() - t0, 1), summary=last.strip("= "), log=log.name, **n)
 
 
@@ -104,29 +115,54 @@ def main(argv=None):
                     help="also run the full suite (--runslow) first and record it; "
                          "bench/check_release.py requires it")
     a = ap.parse_args(argv)
+    if "ESPMAP_FIXTURES" in os.environ:
+        ap.error("unset ESPMAP_FIXTURES before acceptance")
     prov = em.provenance()
     code = prov["code"]
     if code == "unknown" or code.endswith("-dirty"):
         raise SystemExit(f"code identity {code!r}: commit the code being accepted first")
     out = a.out or HERE / f"acceptance_v{a.release}.json"
-    if out.exists() and a.out is None:
+    if out.exists():
         raise SystemExit(f"{out} exists; acceptance files are not overwritten (pass --out)")
+    if a.only is not None and (not a.only or len(set(a.only)) != len(a.only) or not set(a.only) <= set(SLOW)):
+        ap.error("invalid case selection")
+    if a.only and a.out is None:
+        ap.error("partial diagnostics require a separate --out")
+    if a.only and out.resolve() == (HERE/f"acceptance_v{a.release}.json").resolve():
+        ap.error("partial diagnostics cannot occupy the release path")
+    commit = None
+    if a.suite and not a.only:
+        if prov["espmap_version"] != a.release:
+            ap.error("release and declared version differ")
+        if a.release == "0.3.2":
+            from bench.release_stage import verify
+            verify(HERE.parent, a.release)
+        commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=HERE, text=True,
+                                         encoding="utf-8").strip()
+        short = commit_of(code)
+        if not short or not commit.startswith(short) or code.startswith("v" + a.release + "-"):
+            ap.error("require a clean pre-tag candidate matching HEAD")
     suite = None
     if a.suite:
         print(f"full suite (--runslow), progress in bench/suite_{code}.log ...", flush=True)
         suite = run_suite(code)
         print(suite["summary"], flush=True)
+        if commit and (suite["returncode"] or suite_problems(suite, a.release)):
+            ap.error("suite did not qualify, stopping before standalone cases")
     cases = {}
     for cid in a.only or SLOW:
         d = a.work / cid
         t0 = time.time()
+        outcome = None
         try:
-            ts._run(ts._BY_ID[cid], d)
+            outcome = ts._run(ts._BY_ID[cid], d)
             verdict = "PASS"
         except Exception as e:                                   # noqa: BLE001
             verdict = f"FAIL {type(e).__name__}: {str(e)[:300]}"
         row = dict(verdict=verdict, wall_s=round(time.time() - t0, 1),
                    member_compute_codes=member_codes(d) if (d / "conformers").exists() else {})
+        if outcome is not None:
+            row["outcome"] = outcome
         ens = d / "ensemble.json"
         if ens.exists():
             r = json.loads(ens.read_text(encoding="utf-8"))
@@ -147,14 +183,25 @@ def main(argv=None):
         schema="espmap.acceptance/1", target_release=a.release,
         acceptance_code=code, declared_code_version=prov["espmap_version"],
         member_compute_codes=computed_by,
-        self_contained=computed_by in ([code], []),
+        self_contained=computed_by == [code] and all(
+            list(row["member_compute_codes"]) == [code] or
+            (cid == "E19" and row.get("outcome") == "refused_before_compute" and not row["member_compute_codes"])
+            for cid, row in cases.items()),
         environment={k: prov[k] for k in ("python", "numpy", "scipy", "scikit_image",
                                           "pyscf", "rdkit", "threads", "blas")},
         all_pass=all(r["verdict"] == "PASS" for r in cases.values()),
         suite=suite,
         cases=cases)
-    out.write_text(json.dumps(rec, indent=1) + "\n", encoding="utf-8")
+    if commit:
+        rec["acceptance_commit"] = commit
+    with out.open("x", encoding="utf-8", newline="\n") as handle:
+        print(json.dumps(rec, indent=1), file=handle)
     suite_ok = suite is None or suite.get("returncode") == 0
+    if suite is not None and not a.only:
+        errors = problems(rec, a.release, [])
+        for error in errors:
+            print(error, file=sys.stderr)
+        suite_ok = not errors
     print(f"wrote {out}: all_pass {rec['all_pass']}, self_contained {rec['self_contained']}"
           + ("" if suite is None else f", suite exit {suite.get('returncode')}"))
     return 0 if rec["all_pass"] and rec["self_contained"] and suite_ok else 1

@@ -543,6 +543,7 @@ for c in cells:
     src = c["source"].split("\n")
     c["source"] = [l + "\n" for l in src[:-1]] + [src[-1]]
     nb["cells"].append(c)
-json.dump(nb, open(sys.argv[1], "w", encoding="utf-8"), indent=1, ensure_ascii=False)
-open(sys.argv[1], "a", encoding="utf-8").write("\n")
+with open(sys.argv[1], "w", encoding="utf-8", newline="\n") as fh:
+    json.dump(nb, fh, indent=1, ensure_ascii=False)
+    fh.write("\n")
 print(f"wrote {len(cells)} cells")

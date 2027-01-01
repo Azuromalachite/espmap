@@ -102,6 +102,16 @@ had a prior-art search, so none is claimed as novel:
 Before any of these appears in a paper as a contribution, it needs a
 targeted literature search, recorded here.
 
+## Offline comparison of surface descriptors
+
+The [archive diagnostics](mesh-methods.md) use the symmetric decomposition
+of weighted means from Kitagawa (`kitagawa1955`) and a two-center switch
+adapted from Becke (`becke1988`). Multiwfn 3.7 manual section 3.15 describes
+maximum radius-normalized weights and connected regions around extrema.
+We compare the assignment formula only. The radii table, mesh, quadrature
+and topology choices can differ. Wheeler and Houk (`wheeler2009`) illustrate
+why spatial location alone cannot identify the source of a change in ESP.
+
 ## Development note
 
 AI-assisted coding tools (Claude, via Claude Code) were used for

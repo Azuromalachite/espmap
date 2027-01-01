@@ -26,6 +26,18 @@ deuteranopia, greyscale.*
 
 ---
 
+## Inspect uncertainty without running DFT
+
+The development CLI reads existing mapped records. From a checkout with the package installed:
+
+```bash
+espmap uncertainty fixtures/records/benzene.json --site C1 --mesh fixtures/records/benzene.npz
+```
+
+See the [uncertainty report](docs/uncertainty.md) for matched variants, conformer
+ranges and numerical bounds, and the [release review](docs/release-032.md)
+for packaging checks. These diagnostics leave comparison decisions unchanged.
+
 ## What it does
 
 1. DFT single point (PySCF)
@@ -216,6 +228,9 @@ espmap compare c18/ensemble.json c16/ensemble.json --sites corr.json --out compa
 - **Not included in U.** Method, basis, solvent and geometry-source uncertainty are not in U, and the record says so (`uncertainty_not_included`).
 
 espmap measures; it never says which site reacts or what a difference means.
+
+For a CPU-only replay of the conformer, partition and grid checks from existing
+records, see [Offline study replay](docs/study.md).
 
 ## Input
 

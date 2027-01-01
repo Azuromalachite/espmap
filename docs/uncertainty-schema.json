@@ -1,0 +1,626 @@
+{
+ "$schema": "https://json-schema.org/draft/2020-12/schema",
+ "title": "espmap.uncertainty/1",
+ "$defs": {
+  "sample": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "sha256",
+    "analysis_key",
+    "geometry_sha1",
+    "means",
+    "source"
+   ],
+   "properties": {
+    "sha256": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "analysis_key": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{40}$"
+    },
+    "geometry_sha1": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{40}$"
+    },
+    "means": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "nearest_nucleus",
+      "radius_scaled"
+     ],
+     "properties": {
+      "nearest_nucleus": {
+       "type": [
+        "number",
+        "null"
+       ]
+      },
+      "radius_scaled": {
+       "type": [
+        "number",
+        "null"
+       ]
+      }
+     }
+    },
+    "source": {
+     "enum": [
+      "default:map",
+      "caller:map"
+     ]
+    }
+   }
+  },
+  "bound": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "area",
+    "integral",
+    "mean",
+    "area_error_bound",
+    "mean_error_bound",
+    "shift"
+   ],
+   "properties": {
+    "area": {
+     "type": "number"
+    },
+    "integral": {
+     "type": "number"
+    },
+    "mean": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "area_error_bound": {
+     "type": "number"
+    },
+    "mean_error_bound": {
+     "type": [
+      "number",
+      "null"
+     ]
+    },
+    "shift": {
+     "type": [
+      "number",
+      "null"
+     ]
+    }
+   }
+  },
+  "mesh": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "sha256",
+    "depth",
+    "rules"
+   ],
+   "properties": {
+    "sha256": {
+     "type": "string",
+     "pattern": "^[0-9a-f]{64}$"
+    },
+    "depth": {
+     "type": "integer",
+     "minimum": 0,
+     "maximum": 4
+    },
+    "rules": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "nearest_nucleus",
+      "radius_scaled"
+     ],
+     "properties": {
+      "nearest_nucleus": {
+       "$ref": "#/$defs/bound"
+      },
+      "radius_scaled": {
+       "$ref": "#/$defs/bound"
+      }
+     }
+    }
+   }
+  },
+  "absent": {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "status",
+    "reason"
+   ],
+   "properties": {
+    "status": {
+     "const": "unmeasured"
+    },
+    "reason": {
+     "type": "string",
+     "minLength": 1
+    }
+   }
+  },
+  "variant": {
+   "oneOf": [
+    {
+     "$ref": "#/$defs/absent"
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "status",
+      "reason",
+      "input",
+      "settings"
+     ],
+     "properties": {
+      "status": {
+       "const": "unmeasured"
+      },
+      "reason": {
+       "type": "string",
+       "minLength": 1
+      },
+      "input": {
+       "$ref": "#/$defs/sample"
+      },
+      "settings": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       },
+       "minItems": 2,
+       "maxItems": 2
+      }
+     }
+    },
+    {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "status",
+      "values",
+      "input",
+      "settings"
+     ],
+     "properties": {
+      "status": {
+       "const": "observed"
+      },
+      "values": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "nearest_nucleus",
+        "radius_scaled"
+       ],
+       "properties": {
+        "nearest_nucleus": {
+         "type": "number"
+        },
+        "radius_scaled": {
+         "type": "number"
+        }
+       }
+      },
+      "input": {
+       "$ref": "#/$defs/sample"
+      },
+      "settings": {
+       "type": "array",
+       "items": {
+        "type": "object"
+       },
+       "minItems": 2,
+       "maxItems": 2
+      }
+     }
+    }
+   ]
+  }
+ },
+ "oneOf": [
+  {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "schema",
+    "version",
+    "claims_allowed",
+    "units",
+    "kind",
+    "decision",
+    "site",
+    "atoms",
+    "protocol",
+    "inputs",
+    "components",
+    "unmeasured"
+   ],
+   "properties": {
+    "schema": {
+     "const": "espmap.uncertainty/1"
+    },
+    "version": {
+     "type": "string",
+     "minLength": 1
+    },
+    "claims_allowed": {
+     "const": false
+    },
+    "units": {
+     "const": "kcal/mol"
+    },
+    "kind": {
+     "const": "site"
+    },
+    "decision": {
+     "const": "descriptive_only"
+    },
+    "site": {
+     "type": "string",
+     "minLength": 1
+    },
+    "atoms": {
+     "type": "array",
+     "items": {
+      "type": "integer",
+      "minimum": 0
+     },
+     "minItems": 1,
+     "uniqueItems": true
+    },
+    "protocol": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "analysis",
+      "settings",
+      "atom_maps",
+      "charge",
+      "spin",
+      "approved",
+      "computed",
+      "graph_sha256",
+      "build",
+      "version"
+     ],
+     "properties": {
+      "analysis": {
+       "type": "object"
+      },
+      "settings": {
+       "type": "object"
+      },
+      "atom_maps": {
+       "type": "array",
+       "items": {
+        "type": [
+         "integer",
+         "null"
+        ]
+       },
+       "minItems": 1
+      },
+      "charge": {
+       "type": "integer"
+      },
+      "spin": {
+       "type": "integer"
+      },
+      "approved": {
+       "type": "string",
+       "minLength": 1
+      },
+      "computed": {
+       "type": "string",
+       "minLength": 1
+      },
+      "graph_sha256": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{64}$"
+      },
+      "build": {
+       "type": "string",
+       "minLength": 1
+      },
+      "version": {
+       "type": "string",
+       "minLength": 1
+      }
+     }
+    },
+    "inputs": {
+     "type": "array",
+     "items": {
+      "$ref": "#/$defs/sample"
+     },
+     "minItems": 1
+    },
+    "components": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "method",
+      "basis",
+      "grid",
+      "solvent",
+      "geometry_source",
+      "conformational",
+      "partition",
+      "boundary"
+     ],
+     "properties": {
+      "method": {
+       "$ref": "#/$defs/variant"
+      },
+      "basis": {
+       "$ref": "#/$defs/variant"
+      },
+      "grid": {
+       "$ref": "#/$defs/variant"
+      },
+      "solvent": {
+       "$ref": "#/$defs/variant"
+      },
+      "geometry_source": {
+       "$ref": "#/$defs/variant"
+      },
+      "conformational": {
+       "oneOf": [
+        {
+         "$ref": "#/$defs/absent"
+        },
+        {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "status",
+          "values"
+         ],
+         "properties": {
+          "status": {
+           "const": "observed"
+          },
+          "values": {
+           "type": "object",
+           "additionalProperties": false,
+           "required": [
+            "nearest_nucleus",
+            "radius_scaled"
+           ],
+           "properties": {
+            "nearest_nucleus": {
+             "type": "number"
+            },
+            "radius_scaled": {
+             "type": "number"
+            }
+           }
+          }
+         }
+        }
+       ]
+      },
+      "partition": {
+       "oneOf": [
+        {
+         "$ref": "#/$defs/absent"
+        },
+        {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "status",
+          "values"
+         ],
+         "properties": {
+          "status": {
+           "const": "observed"
+          },
+          "values": {
+           "type": "array",
+           "items": {
+            "type": "number"
+           },
+           "minItems": 1
+          }
+         }
+        }
+       ]
+      },
+      "boundary": {
+       "oneOf": [
+        {
+         "$ref": "#/$defs/absent"
+        },
+        {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "status",
+          "reason",
+          "diagnostic"
+         ],
+         "properties": {
+          "status": {
+           "const": "unmeasured"
+          },
+          "reason": {
+           "type": "string",
+           "minLength": 1
+          },
+          "diagnostic": {
+           "$ref": "#/$defs/mesh"
+          }
+         }
+        },
+        {
+         "type": "object",
+         "additionalProperties": false,
+         "required": [
+          "status",
+          "values"
+         ],
+         "properties": {
+          "status": {
+           "const": "observed"
+          },
+          "values": {
+           "$ref": "#/$defs/mesh"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    "unmeasured": {
+     "type": "array",
+     "items": {
+      "enum": [
+       "method",
+       "basis",
+       "grid",
+       "solvent",
+       "geometry_source",
+       "conformational",
+       "partition",
+       "boundary"
+      ]
+     },
+     "minItems": 0,
+     "uniqueItems": true
+    }
+   }
+  },
+  {
+   "type": "object",
+   "additionalProperties": false,
+   "required": [
+    "schema",
+    "version",
+    "claims_allowed",
+    "units",
+    "kind",
+    "decision",
+    "sources",
+    "pairs"
+   ],
+   "properties": {
+    "schema": {
+     "const": "espmap.uncertainty/1"
+    },
+    "version": {
+     "type": "string",
+     "minLength": 1
+    },
+    "claims_allowed": {
+     "const": false
+    },
+    "units": {
+     "const": "kcal/mol"
+    },
+    "kind": {
+     "const": "archive"
+    },
+    "decision": {
+     "const": "legacy_only"
+    },
+    "sources": {
+     "type": "object",
+     "additionalProperties": false,
+     "required": [
+      "error_budget",
+      "anion_geometry",
+      "solvent_convention",
+      "site_partition"
+     ],
+     "properties": {
+      "error_budget": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{64}$"
+      },
+      "anion_geometry": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{64}$"
+      },
+      "solvent_convention": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{64}$"
+      },
+      "site_partition": {
+       "type": "string",
+       "pattern": "^[0-9a-f]{64}$"
+      }
+     }
+    },
+    "pairs": {
+     "type": "array",
+     "items": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+       "axis",
+       "molecule",
+       "observable",
+       "settings",
+       "values",
+       "delta"
+      ],
+      "properties": {
+       "axis": {
+        "enum": [
+         "method",
+         "basis",
+         "grid",
+         "solvent",
+         "geometry_source"
+        ]
+       },
+       "molecule": {
+        "type": "string",
+        "minLength": 1
+       },
+       "observable": {
+        "type": "string",
+        "minLength": 1
+       },
+       "settings": {
+        "type": "array",
+        "items": {
+         "type": "string",
+         "minLength": 1
+        },
+        "minItems": 2,
+        "maxItems": 2
+       },
+       "values": {
+        "type": "array",
+        "items": {
+         "type": "number"
+        },
+        "minItems": 2,
+        "maxItems": 2
+       },
+       "delta": {
+        "type": "number"
+       }
+      }
+     },
+     "minItems": 1
+    }
+   }
+  }
+ ]
+}
