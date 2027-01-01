@@ -1,5 +1,7 @@
 # espmap
 
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25859816.svg)](https://doi.org/10.5281/zenodo.25859816)
+
 Electrostatic-potential maps for organic molecules, from a SMILES string or a
 structure drawn in any editor — with a colour scale chosen from the data rather
 than from habit.
@@ -487,7 +489,9 @@ surface, its extrema and statistics, and the σ-hole are established methods
 Multiwfn). [docs/prior-art.md](docs/prior-art.md) lists what espmap uses,
 what it adapts and what may be specific to it, and
 [docs/references.bib](docs/references.bib) has the verified references. To
-cite espmap itself, see [CITATION.cff](CITATION.cff) (with machine-readable
+cite espmap itself, see [CITATION.cff](CITATION.cff) (Zenodo Concept DOI
+[10.5281/zenodo.25859816](https://doi.org/10.5281/zenodo.25859816); `v0.3.2` archive
+[10.5281/zenodo.25859817](https://doi.org/10.5281/zenodo.25859817); machine-readable
 FAIR4RS metadata in [codemeta.json](codemeta.json)).
 
 AI-assisted coding tools (Claude, via Claude Code) were used for

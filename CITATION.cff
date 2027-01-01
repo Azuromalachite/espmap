@@ -17,6 +17,14 @@ authors:
     alias: Austin
 version: 0.3.2
 date-released: 2027-01-01
+doi: 10.5281/zenodo.25859816
+identifiers:
+  - type: doi
+    value: 10.5281/zenodo.25859816
+    description: Concept DOI representing all versions of espmap on Zenodo
+  - type: doi
+    value: 10.5281/zenodo.25859817
+    description: Version DOI for espmap v0.3.2 on Zenodo
 license: MIT
 repository-code: "https://github.com/Azuromalachite/espmap"
 keywords:
