@@ -472,7 +472,8 @@ surface, its extrema and statistics, and the σ-hole are established methods
 Multiwfn). [docs/prior-art.md](docs/prior-art.md) lists what espmap uses,
 what it adapts and what may be specific to it, and
 [docs/references.bib](docs/references.bib) has the verified references. To
-cite espmap itself, see [CITATION.cff](CITATION.cff).
+cite espmap itself, see [CITATION.cff](CITATION.cff) (with machine-readable
+FAIR4RS metadata in [codemeta.json](codemeta.json)).
 
 AI-assisted coding tools (Claude, via Claude Code) were used for
 implementation and adversarial review; those commits carry a
