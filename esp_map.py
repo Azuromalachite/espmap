@@ -5,7 +5,7 @@ import sys
 import types
 from pathlib import Path
 
-__version__ = "0.3.2.dev0"
+__version__ = "0.3.2"
 
 # Ensure uninstalled source checkouts resolve the layered src/espmap package.
 _SRC_DIR = Path(__file__).resolve().parent / "src"
