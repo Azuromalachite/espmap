@@ -349,3 +349,62 @@ Every scalar here is in Å. No electrostatic fields are computed.
   RMSE over 16 grid phases at each spacing. Small gap alone is not
   an accuracy criterion. These deterministic controls do not estimate
   a chemical error rate.
+
+## Real-mesh qualification benchmark
+
+From the checkout with ESPMap installed, run
+
+```sh
+python -m bench.real_mesh
+python -m bench.real_mesh --rebuild --adaptive
+```
+
+The first command compares the fractional preview against the checked-in
+[reference values](../bench/real_reference.json). The second also requires
+a C++17 compiler named `c++`. It builds the [independent sampler](../bench/real_reference.cpp)
+in a temporary directory and verifies every reference mean to 1e-7 kcal/mol.
+Neither command writes to the fixtures or updates the reference file.
+
+### What is compared
+
+- **REAL-REF / ALL.** Verify the raw JSON and NPZ hashes for six meshes.
+  At each depth the C++ program assigns the centroid by direct distance
+  or radius-scaled distance. It recursively quarters faces and uses the
+  triangle inequality to skip regions with a certain winner. Areas and
+  linear potential moments accumulate by atom before reporting overlapping
+  sites. Depth zero must recover the stored centroid means. Depths 4, 6
+  and 8 are finite approximations on the same mesh, not exact values.
+  The reference shares the input geometry, radii and face areas but
+  uses no fractional clipping.
+- **REAL-FAIL / CURVE.** The extended C18 C17-H scaled preview is a known
+  regression against centroid. Keep it in the panel. The optional adaptive
+  replay selects scaled losses and preview discrepancies above 0.005
+  kcal/mol using depth 8. This is retrospective triage only. Once selected,
+  the stopping rule uses only integration bounds (target 0.003, cap 3).
+  The trace retains the original bound and a centered bound. Subtracting
+  the estimated mean makes the estimated residual integral zero. On each
+  parent face the maximum absolute vertex residual bounds the absolute
+  residual anywhere on its linear field. Multiply by the uncertain area,
+  sum, and divide by the estimated area minus total uncertain area. Take
+  the smaller valid bound. These bounds exclude roundoff and errors in the
+  mesh or electronic field. An exhausted cap stays visible.
+- **REAL-RANK / MACRO.** Compare folded minus extended site contrasts by
+  label within each rule. Count sign mismatches and all pair order changes,
+  including ties. The pooled RMSE weights each site-rule row equally.
+  The macro RMSE averages squared errors within each molecular identity,
+  weights the five identities equally and takes the square root. Both
+  C18 geometries belong to one identity. The report also excludes C18 or
+  the overlapping acetyl group in separate sensitivity checks. Counts do
+  not represent independent experiments.
+- **REAL-COST.** Timings are single wall-clock observations on the local
+  CPU. Preview time covers batched all-atom integration. Rebuild times
+  include native file transfer and process launch, excluding compilation.
+  Refinement time is per selected site and depth. For the preview only,
+  faces are skipped for an atom if one competitor strictly beats it at
+  all three vertices. This affine test must not prune curved cells.
+- **REAL-CONTRACT.** Keep the default on hold. Require clean pin and
+  conservation checks, independent native replay, lower per-mesh and
+  molecule-balanced RMSE, review of every loss and rank change, and
+  independent evidence on additional chemical systems before considering
+  promotion. A new contract, new fixtures and separate approval are still
+  required. No numerical regression result establishes chemical accuracy.

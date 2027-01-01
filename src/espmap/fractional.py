@@ -71,11 +71,19 @@ def fractional(points, faces, sites, field, inverse, ids):
         p, v = points[f], field[f].astype(float)
         area = np.linalg.norm(np.cross(p[:, 1]-p[:, 0], p[:, 2]-p[:, 0]), axis=1)/2
         scores = ((p[:, :, None]-sites)**2).sum(axis=3)*inverse
+        # Preview scores are affine on a face. An atom strictly beaten
+        # at every vertex by the same competitor cannot own any of it.
+        winner = scores[:, 0].argmin(axis=1)
+        best = scores[np.arange(len(f)), :, winner]
+        candidate = (scores <= best[:, :, None]).any(axis=1)
         covered = np.zeros(len(f))
         for j, atom in enumerate(ids):
-            frac, moment = _clip(scores, v, atom)
-            covered += frac
-            out[j] += (area@frac, area@moment)
+            take = np.flatnonzero(candidate[:, atom])
+            if not len(take):
+                continue
+            frac, moment = _clip(scores[take], v[take], atom)
+            covered[take] += frac
+            out[j] += (area[take]@frac, area[take]@moment)
         require(np.all(covered <= 1+1e-9), "overlapping cells")
         if len(ids) == len(sites):
             require(np.allclose(covered, 1, atol=1e-9, rtol=0), "incomplete cells")
