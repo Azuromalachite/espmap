@@ -146,6 +146,16 @@
         "skimage",
         "plotly"
       ]
+    },
+    "paired_uncertainty": {
+      "layer": 5,
+      "forbidden_imports": [
+        "pyscf",
+        "rdkit",
+        "matplotlib",
+        "skimage",
+        "plotly"
+      ]
     }
   }
 }
