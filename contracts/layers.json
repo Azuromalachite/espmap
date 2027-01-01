@@ -156,6 +156,16 @@
         "skimage",
         "plotly"
       ]
+    },
+    "surface_audit": {
+      "layer": 6,
+      "forbidden_imports": [
+        "pyscf",
+        "rdkit",
+        "matplotlib",
+        "skimage",
+        "plotly"
+      ]
     }
   }
 }

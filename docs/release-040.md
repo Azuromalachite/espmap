@@ -105,3 +105,55 @@ assert all(row["resolved"] is False for row in result["baseline"].values())
    Verify an installed wheel and the unchanged numerical contract.
 3. Review scope and obtain separate release approval. This draft authorizes
    no new computations, pilot changes, production run, tag or publication.
+
+## Surface audit preview
+
+From the repository root with the package installed, run the following
+on saved records only. The output schema is `espmap.surface-audit/1`.
+
+```sh
+D=fixtures/records/Z3Z13-18OAc
+python -m espmap.surface_audit \
+  --pair "${D}_extended.json" "${D}_extended.npz" \
+  --pair "${D}_folded.json" "${D}_folded.npz" \
+  --site "head O" --tolerance .005 --cap 2
+```
+
+Append `--html > audit.html` for an offline interactive report.
+Expand the depth rows to compare the uncertainty bars for the two
+rules. The central line is zero, with a shared symmetric scale and
+a minimum mark width for zero-width intervals. Read the printed
+endpoints for precision. JSON includes the full first-pair report.
+Use `--synthetic` for constructed controls.
+
+- **Site intervals.** The first two records define B minus A. Starting
+  at depth zero, subdivide unresolved boundary cells on the saved faces
+  until both rule-specific integration bounds meet the positive absolute
+  tolerance in kcal/mol or the depth cap (0–4) is reached. Each level
+  replays from the original mesh. The endpoints are contrast ± the sum
+  of the two numerical bounds. Inspect the stop reason and missing
+  evidence before interpreting them. These are neither confidence
+  intervals nor bounds on the underlying electronic calculation.
+- **Coverage.** Missing evidence retains the reasons from the paired
+  report. Additional records contribute to the conformer distance
+  matrix only. They cannot measure within-side variation for the first
+  pair, substitute for method variants or establish ensemble convergence.
+- **Surface fingerprint.** Add one `--pair JSON NPZ` per distinct geometry
+  of the same mapped ligand and protocol. After record and mesh validation,
+  the whole-surface calculation uses only triangles and potential values.
+  Fingerprints include total area in Å², area-weighted mean, fraction of
+  area with negative face mean and weighted 5th/50th/95th percentiles.
+  Each triangle contributes its vertex-average potential with its area
+  as weight. The sign fraction and quantiles approximate the continuous
+  field by face means. Zero-area faces have no weight.
+- **Comparison.** The symmetric matrix is the 1D Wasserstein distance
+  in kcal/mol between normalized face-mean distributions in input order.
+  It ignores atom ownership, total area and spatial arrangement. Different
+  spatial patterns may have zero distance. No alignment, atom attribution,
+  conformer population weighting or cross-ligand correspondence is inferred.
+- **Reproducibility.** SciPy distances are checked against a pooled
+  cumulative-mass calculation. With optional Trimesh installed, append
+  `--benchmark` to compare every triangle area and the weighted mean
+  against Trimesh with processing disabled. JSON reports its version
+  and maximum face-area discrepancy. This tests geometry arithmetic on
+  the same saved field. It cannot validate the field across solvers.
