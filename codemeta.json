@@ -13,6 +13,7 @@
   "codeRepository": "https://github.com/Azuromalachite/espmap",
   "dateModified": "2027-01-01",
   "description": "DFT electrostatic potential evaluated at the vertices of the rho = 0.002 e/bohr^3 density isosurface, with a structure gate, surface integrity checks, a measured error budget, and a data-driven perceptual colour scale.",
+  "identifier": "https://doi.org/10.5281/zenodo.25859816",
   "issueTracker": "https://github.com/Azuromalachite/espmap/issues",
   "keywords": [
     "cheminformatics",
@@ -36,6 +37,7 @@
     "Python"
   ],
   "runtimePlatform": "Python 3.10+",
+  "sameAs": "https://doi.org/10.5281/zenodo.25859817",
   "url": "https://azuromalachite.github.io",
   "version": "0.3.2"
 }
