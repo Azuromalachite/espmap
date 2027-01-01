@@ -221,3 +221,59 @@ calculations. All results are descriptive and cannot authorize resolution.
    the minimum spread exceeds `--material` (default 0.01 kcal/mol).
    Both defaults are illustrative screening choices. Neither establishes
    chemical significance. No grid control transfers to a new molecule.
+
+## Symmetry audit on saved controls
+
+From the repository root run
+
+```sh
+python -m espmap.symmetry --archive bench --tolerance 0.01 --synthetic
+```
+
+The JSON document `espmap.symmetry/1` is descriptive. Omit `--synthetic`
+for the table replay alone. The reader checks the SHA-256 of
+`bench/site_partition.jsonl`. The two equivalence groups come from
+the geometry constructions in `bench/site_partition.py`: nitrite O1/O2
+and the six benzene C sites with attached hydrogens. No symmetry is
+inferred for arbitrary ligands, conformers or asymmetric environments.
+
+### Reading the saved results
+
+- **ORBIT and DECOMP.** For each rule and grid, retain the labeled
+  site means, areas, equal-site mean M, area-pooled mean and signed
+  residuals Vᵢ−M. Only the equal-site mean defines the decomposition.
+  Each site correction equals the shared change in M plus the change
+  in its residual. The two oxygen residuals are equal and opposite.
+- **BOUND.** If the ideal sites share a common value, at least one
+  absolute discrepancy is at least half the observed range. This follows
+  from the triangle inequality on the maximum and minimum. The floor
+  does not locate the error, bound it above, or detect a common bias.
+  It includes any symmetry loss upstream of the surface measurement.
+- **CANCEL and REPORT.** The cancelled fraction is one minus the
+  absolute net correction divided by the sum of absolute component
+  changes (zero when both vanish). A cancellation warning requires
+  a net change within tolerance and a component outside it. Other
+  warnings flag a growing range, a floor above tolerance or a reversed
+  pair ordering. The default 0.01 kcal/mol is an illustrative screening
+  threshold. Absence of a warning does not establish convergence.
+- **CAL.** For each adjacent spacing pair and pooled or individual rule,
+  the largest absolute change among other molecules sets a held-out
+  half-width. Report all failed rows, distinct site labels and whether
+  every row for that molecule fits. Only the four original grid molecules
+  enter these folds. Benzene is a separate control. A unique global
+  maximum must miss under this procedure. Treat the result as a stress
+  diagnostic with dependent rows, never a predictive coverage estimate.
+
+### Synthetic controls
+
+PHASE shifts the laboratory grid by i/16 of a cell along x for i=0…15.
+ROTATE uses seven orientations about z at zero phase. One arm transforms
+the existing vertices and sites together with their scalar labels held
+fixed. The other resamples the rotated analytic shape on the laboratory
+grid and reconstructs triangles with marching cubes. Both use a symmetric
+ellipsoid and a symmetric sum of Gaussians at two spacings, with the same
+centroid ownership rules as the site measurements. The scalar is the
+body-frame y coordinate **in Å**, invariant under swapping the two
+oxygen positions. Read these gaps only within the synthetic control.
+They test whether sampling can break symmetry and cannot determine the
+physical origin or size of a nitrite error. No electronic field is generated.

@@ -176,6 +176,15 @@
         "skimage",
         "plotly"
       ]
+    },
+    "symmetry": {
+      "layer": 4,
+      "forbidden_imports": [
+        "pyscf",
+        "rdkit",
+        "matplotlib",
+        "plotly"
+      ]
     }
   }
 }
