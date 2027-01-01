@@ -408,3 +408,69 @@ Neither command writes to the fixtures or updates the reference file.
   independent evidence on additional chemical systems before considering
   promotion. A new contract, new fixtures and separate approval are still
   required. No numerical regression result establishes chemical accuracy.
+
+## CURVE qualification on the saved surfaces
+
+Run `python -m bench.curve` from the checkout with ESPMap installed. This
+offline diagnostic uses the REAL pins and emits JSON to stdout. It neither
+regenerates fixtures nor changes the measurement contract. Means and errors
+use kcal/mol, areas use square angstroms, and moments multiply those units.
+
+### Where does the error come from?
+
+**CURVE-PAIR and CURVE-CANCEL** sample each mixed parent triangle of the
+extended C17-H site at depth 8. At the same child centroids compare the
+parent centroid owner, the owner from affine interpolation of squared
+scores and the direct scaled-distance owner, in that order. The diagnostic
+uses zero-based fixture indices. Each transfer across the site boundary
+contributes (signed moment minus direct mean times signed area) divided by
+the preview area. Face residuals use the corresponding method's area.
+Cancellation is one minus absolute net error divided by the sum of absolute
+face errors, undefined when that sum is zero. Both decompositions must close.
+These matched samples approximate the affine integral. The budget
+experiment instead clips its affine polygons directly.
+
+**CURVE-EXACT** independently integrates the two-contender case with unequal
+radii. Completing the square gives a sphere whose intersection with the
+face plane bounds a disk. Split oriented triangle edges at circle crossings
+and sum triangle and sector areas and first moments. Take the complement
+for the outside owner. The report compares these floating-point analytic
+integrals with finite direct samples only on eligible faces. Multi-atom
+junctions still require refinement.
+
+### Can we prioritize refinement without the reference?
+
+**CURVE-BIAS and CURVE-SELECT** use the identity that interpolating squared
+distance overestimates it by the barycentric variance of the vertices.
+For each atom multiply by its inverse squared radius. Subtract the
+triangle-average bias (sum of squared edge lengths divided by twelve,
+times that weight) from all three vertex scores. Rank by the absolute
+change in the potential moment centered at the preview site mean after
+combining all site atoms. This predicts leverage, with no guarantee of
+improvement. The separately reported centered bound covers integration
+on the saved linear field only.
+
+**CURVE-BUDGET** excludes faces whose contenders all belong to the same
+side of the site boundary and keeps positive uncertainty shells. This
+removes internal transfers that could consume an atom-level budget.
+At each budget, round up per site and compare matched parent counts
+for the bias predictor, shell times maximum absolute centered potential,
+and largest area. Ties follow face order. All methods share a depth-two
+cache built after ranking. Counts include repeated faces across sites and
+measure simulated allocation, not elapsed time. Zero-budget sites retain
+their preview. Selection hashes cover ordered little-endian int64 face IDs.
+
+**CURVE-TRANSFER** evaluates all radius-scaled reaction sites. For each
+held-out identity, choose a method on the other identities by equal-weight
+mean squared error. Both C18 conformers stay in one fold. A tie selects
+the first method in the listed order. The budgets are fixed separately.
+This is retrospective reuse of a small panel that informed development.
+The paired nearest-nucleus rule is an equal-weight control in tests.
+
+**CURVE-GATE** checks preview agreement, direct replay, analytic controls,
+matched counts, balanced improvement and full-budget convergence. Every
+partial-budget loss against the depth-eight reference remains visible.
+The above_drift flag compares the loss with twice the absolute depth-six
+to depth-eight change, a sensitivity check without statistical coverage.
+The regression count is per site and budget. Keep promotion on hold pending
+review of individual losses, independent replication and new chemistry.
