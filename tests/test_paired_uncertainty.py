@@ -77,6 +77,10 @@ def test_buried():
     d = p.paired(p.stable(r), B, site["label"], synthetic=True)
     assert d["changes"] == {} and not d["attribution"]["site_evaluable"]
     assert d["baseline"][p.NN]["resolved"] is None
+    scan = p.partition_scan(p.stable(r), B, synthetic=True)
+    assert scan["rows"][-1]["min_abs_delta"] is None
+    assert scan["rows"][-1]["direction"] == "unavailable"
+    assert scan["rows"][0]["evidence"] == "synthetic"
 
 
 def test_direction_and_cancellation():
@@ -100,6 +104,14 @@ def test_projection():
     assert p.paired(A, B, SITE, comparison=raw)["comparison_sha256"] == p.digest(raw)
     with pytest.raises(ValueError, match="input mismatch"):
         p.paired(B, A, SITE, comparison=raw)
+    for invalid in (True, 1.0):
+        cmp["inputs"]["A"]["n_members"] = invalid
+        with pytest.raises(ValueError, match="input mismatch"):
+            p.paired(A, B, SITE, comparison=p.stable(cmp))
+    cmp["inputs"]["A"]["n_members"] = 1
+    pair["atoms_A"] = [4., 25, 26]
+    with pytest.raises(ValueError, match="site mismatch"):
+        p.paired(A, B, SITE, comparison=p.stable(cmp))
     pair["atoms_A"] = [4]
     with pytest.raises(ValueError, match="site mismatch"):
         p.paired(A, B, SITE, comparison=p.stable(cmp))
@@ -116,14 +128,27 @@ def test_real_compare_when_rdkit_installed():
     assert p.paired(A, B, SITE, comparison=p.stable(cmp))["comparison_sha256"]
 
 
-def test_cli(capsys):
+def test_cli(capsys, tmp_path):
     args = [*map(str, PATHS), "--site", SITE]
     p.main(args)
     assert "partition | measured | nearest -> scaled" in capsys.readouterr().out
     p.main(args+["--json"])
     assert p.read(capsys.readouterr().out)["schema"] == p.SCHEMA
+    broken = tmp_path/"broken.npz"
+    broken.write_bytes(b"PK\x03\x04")
+    for extra in (["--depth", "1"], ["--depth", "2"], ["--meshes", str(broken), str(broken)]):
+        with pytest.raises(SystemExit) as exc:
+            p.main(args+extra)
+        assert exc.value.code == 2
+    scan = [*map(str, PATHS), "--scan"]
+    p.main(scan+["--json"])
+    data = p.read(capsys.readouterr().out)
+    assert data["counts"] == {"retained": 21} and not data["claims_allowed"]
+    assert data["rows"][0]["site"] == "head O"
+    assert data["rows"][0]["min_abs_delta"] == pytest.approx(.085019262)
+    assert "head O | +0.177670 | +0.085019" in p.scan_table(data)
     with pytest.raises(SystemExit):
-        p.main(args+["--depth", "2"])
+        p.main(scan+["--archive", str(ROOT/"bench")])
 
 
 def test_contract_and_saved_site_roster():

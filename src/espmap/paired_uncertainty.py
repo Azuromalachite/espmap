@@ -1,8 +1,10 @@
-"""Offline sensitivity of one mapped site on two saved geometries."""
+"""Offline sensitivity of mapped sites on two saved geometries."""
 import argparse
 from collections import Counter
 import json
 from pathlib import Path
+from zipfile import BadZipFile
+import zlib
 
 from espmap.compare import COMPARE_RULE, COMPARE_SCHEMA, _pair_entry, site_value
 from espmap.replay import RULES, digest, read, records, require, stable
@@ -45,11 +47,14 @@ def _link(raw, site, ids, hashes, key_hash, gap, expected):
             cmp["correspondence"]["by"] == "map", "comparison contract")
     for side, sha in zip("AB", hashes):
         item = cmp["inputs"][side]
-        require(item["analysis_key"] == key_hash and item["kind"] == "single" and item["sha256"] == sha and item["n_members"] == 1,
+        require(item["analysis_key"] == key_hash and item["kind"] == "single" and item["sha256"] == sha and
+                type(item["n_members"]) is int and item["n_members"] == 1,
                 "comparison input mismatch")
     pairs = [p for p in cmp["correspondence"]["pairs"] if p["name"] == site]
     rows = [p for p in cmp["sites"] if p["name"] == site]
     require(len(pairs) == len(rows) == 1 and all(
+        isinstance(pairs[0]["atoms_"+s], list) and
+        all(type(i) is int for i in pairs[0]["atoms_"+s]) and
         sorted(pairs[0]["atoms_"+s]) == sorted(ids) for s in "AB"), "comparison site mismatch")
     require(stable(rows[0]["partition"]) == stable(gap), "comparison partition mismatch")
     for rule in RULES:
@@ -152,27 +157,68 @@ def table(data):
     return "\n".join(lines)
 
 
+def partition_scan(a, b, *, synthetic=False):
+    """Screen every mapped site. Reuse the single-site checks and retain missing rows."""
+    roster = records([a, b], allow_default=True, allow_release=True)["mapped_sites"]
+    require(roster, "no mapped sites")
+    rows = []
+    for site in roster:
+        data = paired(a, b, site, synthetic=synthetic)
+        change = data["changes"].get("partition", {}).get(NN)
+        nearest = data["baseline"][NN]["delta_mean"]
+        scaled = data["baseline"][RS]["delta_mean"]
+        rows.append(dict(site=site, nearest=nearest, scaled=scaled,
+                         evidence=data["coverage"]["partition"]["status"],
+                         direction=change["direction"] if change else "unavailable",
+                         min_abs_delta=min(abs(nearest), abs(scaled)) if change else None))
+    rows.sort(key=lambda r: (r["min_abs_delta"] is None, r["min_abs_delta"], r["site"]))
+    return dict(schema="espmap.partition-scan/1", inputs=[digest(a), digest(b)],
+                units="kcal/mol", contrast="B-A", decision="descriptive_only", claims_allowed=False,
+                counts=dict(Counter(r["direction"] for r in rows)), rows=rows)
+
+
+def scan_table(scan):
+    def fmt(value):
+        return "-" if value is None else f"{value:+.6f}"
+
+    lines = ["B-A (kcal/mol) | descriptive only, single geometry per side",
+             "site | nearest | scaled | min absolute contrast | direction | evidence"]
+    for row in scan["rows"]:
+        lines.append(f"{row['site']} | {fmt(row['nearest'])} | {fmt(row['scaled'])} | "
+                     f"{fmt(row['min_abs_delta'])} | {row['direction']} | {row['evidence']}")
+    return "\n".join(lines)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("records", nargs=2, type=Path)
-    parser.add_argument("--site", required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--site")
+    mode.add_argument("--scan", action="store_true", help="screen partition sensitivity at all mapped sites")
     parser.add_argument("--variant", nargs=3, action="append", default=[], metavar=("AXIS", "A", "B"))
     parser.add_argument("--meshes", nargs=2, type=Path)
-    parser.add_argument("--depth", type=int, default=1)
+    parser.add_argument("--depth", type=int)
     parser.add_argument("--comparison", type=Path)
     parser.add_argument("--archive", type=Path)
     parser.add_argument("--synthetic", action="store_true")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args(argv)
     try:
-        require(args.meshes or args.depth == 1, "depth needs meshes")
+        require(args.meshes or args.depth is None, "depth needs meshes")
+        if args.scan:
+            require(not (args.meshes or args.variant or args.archive or args.comparison),
+                    "scan uses baseline records only")
+            scan = partition_scan(*(p.read_bytes() for p in args.records), synthetic=args.synthetic)
+            print(json.dumps(scan, allow_nan=False, sort_keys=True) if args.json else scan_table(scan))
+            return
         result = paired(*(p.read_bytes() for p in args.records), args.site,
                         variants=[(k, Path(a).read_bytes(), Path(b).read_bytes())
                                   for k, a, b in args.variant],
                         meshes=[p.read_bytes() for p in args.meshes] if args.meshes else (None, None),
-                        depth=args.depth, synthetic=args.synthetic, archive_dir=args.archive,
+                        depth=1 if args.depth is None else args.depth, synthetic=args.synthetic, archive_dir=args.archive,
                         comparison=args.comparison.read_bytes() if args.comparison else None)
-    except (ValueError, KeyError, TypeError, IndexError, OSError, OverflowError) as exc:
+    except (ValueError, KeyError, TypeError, IndexError, OSError, OverflowError,
+            BadZipFile, EOFError, zlib.error, AttributeError) as exc:
         parser.error(str(exc))
     print(json.dumps(result, allow_nan=False, sort_keys=True) if args.json else table(result))
 

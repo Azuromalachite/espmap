@@ -3,7 +3,7 @@
 Which way does a mapped site's mean potential move between two geometries,
 and does that direction survive a change of measurement convention?
 The [contract](../contracts/paired-uncertainty.json) covers one mapped
-ligand, one saved record on each side and a single site per invocation.
+ligand, one saved record on each side and a single site per detailed report.
 The output is a separate JSON document. Existing uncertainty, comparison,
 record and ensemble readers and thresholds stay unchanged.
 
@@ -21,6 +21,26 @@ Append `--json` to obtain the underlying reports, including input digests,
 settings and support. Omit the meshes for a quick partition check. Mesh
 depth defaults to 1. The optional archive adds separate historical counts.
 It cannot supply a missing perturbation.
+
+### Screen every mapped site first
+
+```sh
+python -m espmap.paired_uncertainty "${D}_extended.json" "${D}_folded.json" --scan
+```
+
+The partition scan orders sites by the smaller absolute B-minus-A contrast
+across the two rules. Read the direction column separately. A small
+magnitude identifies a site worth checking for sensitivity. A reversal
+can also have two large magnitudes. Missing support sorts last and has
+no minimum. Use `--json` for the separate `espmap.partition-scan/1`
+document with input hashes, counts and per-site evidence labels.
+
+The scan uses only the two records. Follow up with `--site "head O"`
+and both saved meshes to check the closest approach to zero in the C18
+example. Repeat at depths 1 and 2 and compare the refined contrast with
+its integration bound. This check is exploratory because the site was
+selected from the scan. The bound covers integration on the fixed mesh
+only. It does not establish a causal contribution from an atom.
 
 ### Notebook cell
 
@@ -78,7 +98,9 @@ assert all(row["resolved"] is False for row in result["baseline"].values())
 1. Independently replay the saved controls, including the real RDKit
    comparison, verify the contract and run repository, mutation and fast
    test gates in a full environment.
-2. Reconcile after the 0.3.2 release work. Stage package version, release
+2. Keep the live test inventory separate from the frozen 0.3.2 census
+   and expected-failure digests. Review collection changes independently.
+   Reconcile after the 0.3.2 release work. Stage package version, release
    registry, citation, codemeta and generated notebook pins together.
    Verify an installed wheel and the unchanged numerical contract.
 3. Review scope and obtain separate release approval. This draft authorizes
