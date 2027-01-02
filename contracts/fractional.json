@@ -1,0 +1,24 @@
+{
+  "target": "0.4.0",
+  "stage": "draft",
+  "schema": "espmap.fractional/1",
+  "inputs": [
+    "espmap.record/1",
+    "mesh.npz"
+  ],
+  "units": "kcal/mol",
+  "decision": "experimental_only",
+  "claims_allowed": false,
+  "required_keys": [
+    "claims_allowed",
+    "decision",
+    "depth",
+    "mesh_sha256",
+    "record_sha256",
+    "rules",
+    "schema",
+    "site",
+    "units",
+    "validation_and_refinement_cost"
+  ]
+}

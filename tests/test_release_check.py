@@ -111,8 +111,7 @@ def _modern():
     required = sorted(row["id"] for row in manifest["cases"] if row["cost"] == "slow")
     s = acc["suite"]
     acc["acceptance_commit"] = acc["acceptance_code"].split("-g")[-1].ljust(40, "0")
-    n, digest = _mod().CENSUS
-    xf, xdigest = _mod().XFAIL
+    (n, digest), (xf, xdigest) = _mod().RELEASE_PINS["0.3.2"]
     s.update(passed=n-xf, skipped=0, xfailed=xf, summary=f"{n-xf} passed, {xf} xfailed in 123.40s (0:02:03)")
     s.update(argv=cmd, command=shlex.join(cmd), audit=dict(
         skips={}, census=digest, expected_failures=xdigest, passed=n-xf, xfailed=xf,
@@ -121,6 +120,12 @@ def _modern():
 
 
 def test_audited_shape():
+    mod = _mod()
+    assert mod.RELEASE_PINS["0.3.2"] == (
+        (1695, "90662f6b0d5c8f40383272d38cd9a0053865c8e34f3da662324064a18837a75b"),
+        (17, "9deb256979ac0b0915a83ffff797ce7b431e576c7d18a8e2442f6853f363ab33"),
+    )
+    assert mod.suite_problems(_modern()["suite"], "0.4.0")
     assert not _problems(_modern(), "0.3.2")
     assert _problems(_modern(), "0.3.2", ["bench/acceptance_v0.3.1.json"])
     opt_node, opt_reason = next(iter(_mod().OPTIONAL_SKIP.items()))

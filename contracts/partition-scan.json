@@ -1,0 +1,23 @@
+{
+  "target": "0.4.0",
+  "stage": "draft",
+  "schema": "espmap.partition-scan/1",
+  "inputs": [
+    "espmap.record/1",
+    "espmap.record/1"
+  ],
+  "contrast": "B-A",
+  "units": "kcal/mol",
+  "decision": "descriptive_only",
+  "claims_allowed": false,
+  "required_keys": [
+    "claims_allowed",
+    "contrast",
+    "counts",
+    "decision",
+    "inputs",
+    "rows",
+    "schema",
+    "units"
+  ]
+}

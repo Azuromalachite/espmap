@@ -1,0 +1,23 @@
+{
+  "target": "0.4.0",
+  "stage": "draft",
+  "schema": "espmap.real-mesh/1",
+  "units": "kcal/mol",
+  "default_change": "HOLD",
+  "claims_allowed": false,
+  "required_keys": [
+    "adaptive",
+    "by_depth",
+    "claims_allowed",
+    "default_change",
+    "exceptions",
+    "methods",
+    "preview_cost",
+    "reference_depths",
+    "reference_rebuilt",
+    "reference_seconds",
+    "reference_sha256",
+    "schema",
+    "units"
+  ]
+}

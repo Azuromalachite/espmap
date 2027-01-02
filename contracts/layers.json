@@ -146,6 +146,54 @@
         "skimage",
         "plotly"
       ]
+    },
+    "paired_uncertainty": {
+      "layer": 5,
+      "forbidden_imports": [
+        "pyscf",
+        "rdkit",
+        "matplotlib",
+        "skimage",
+        "plotly"
+      ]
+    },
+    "surface_audit": {
+      "layer": 6,
+      "forbidden_imports": [
+        "pyscf",
+        "rdkit",
+        "matplotlib",
+        "skimage",
+        "plotly"
+      ]
+    },
+    "uq": {
+      "layer": 6,
+      "forbidden_imports": [
+        "pyscf",
+        "rdkit",
+        "matplotlib",
+        "skimage",
+        "plotly"
+      ]
+    },
+    "symmetry": {
+      "layer": 4,
+      "forbidden_imports": [
+        "pyscf",
+        "rdkit",
+        "matplotlib",
+        "plotly"
+      ]
+    },
+    "fractional": {
+      "layer": 5,
+      "forbidden_imports": [
+        "pyscf",
+        "rdkit",
+        "matplotlib",
+        "plotly"
+      ]
     }
   }
 }

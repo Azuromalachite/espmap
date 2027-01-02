@@ -100,3 +100,9 @@ contract comes from this package's release registry. The reader keeps
 the original build field visible. It refuses dirty, mismatched, unregistered
 and mixed build identities. The isolated study replay still requires an
 identified commit. Version metadata cannot authenticate a record.
+
+## Paired sensitivity preview
+
+For a descriptive B-minus-A contrast on two saved geometries, see the
+[0.4.0 draft guide and notebook cell](release-040.md). The existing
+single-site and archive commands remain available without migration.

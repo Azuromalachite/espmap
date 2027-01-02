@@ -1,0 +1,17 @@
+{
+  "target": "0.4.0",
+  "stage": "draft",
+  "schema": "espmap.paired-uncertainty/1",
+  "inputs": ["espmap.record/1", "espmap.record/1"],
+  "optional_projection": "espmap.compare/1",
+  "side_schema": "espmap.uncertainty/1",
+  "contrast": "B-A",
+  "units": "kcal/mol",
+  "rule_id": "espmap-0.3-provisional",
+  "decision": "descriptive_only",
+  "claims_allowed": false,
+  "joint_budget": null,
+  "axes": ["basis", "boundary", "conformational", "geometry_source", "grid", "method", "partition", "solvent"],
+  "statuses": ["measured", "synthetic", "unverified", "unavailable"],
+  "directions": ["indeterminate", "retained", "reversed", "tie"]
+}

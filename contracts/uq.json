@@ -1,0 +1,30 @@
+{
+  "target": "0.4.0",
+  "stage": "draft",
+  "schema": "espmap.uq/1",
+  "inputs": [
+    "espmap.record/1",
+    "espmap.record/1",
+    "mesh.npz",
+    "mesh.npz"
+  ],
+  "units": "kcal/mol",
+  "decision": "descriptive_only",
+  "claims_allowed": false,
+  "required_keys": [
+    "H_angstrom",
+    "archive",
+    "baseline",
+    "claims_allowed",
+    "decision",
+    "depth",
+    "diagnostics",
+    "material",
+    "opposite_sign_neighbors",
+    "scenarios",
+    "schema",
+    "surface",
+    "tolerance",
+    "units"
+  ]
+}
