@@ -87,6 +87,7 @@ def _adaptive(raw, meshes, site, tolerance, cap, synthetic):
 def audit(raw, meshes, site, *, tolerance=.01, cap=2, benchmark=False, synthetic=False):
     """First two conformers define the directed contrast. All enter the distance matrix."""
     require(len(raw) == len(meshes) >= 2, "supply one mesh per record and at least two records")
+    require(all(isinstance(m, bytes) for m in meshes), "missing mesh")
     require(type(cap) is int and 0 <= cap <= 4 and type(tolerance) in (float, int)
             and math.isfinite(tolerance) and tolerance > 0, "invalid refinement controls")
     records(raw, allow_default=True, allow_release=True)
@@ -120,8 +121,8 @@ def dashboard(data):
              '<style>body{font:16px system-ui;max-width:900px;margin:3em auto;padding:1em;color:#173552}'
              'summary{cursor:pointer}details{padding:1em;background:#eef6fa;margin:.6em 0}'
              'pre{overflow:auto}meter{width:60%}</style>',
-             '<h1>Surface audit · '+escape(data["site"])+'</h1>',
-             '<p>Descriptive only · first pair B − A · kcal/mol · '+escape(detail["stop"])+'</p>',
+             '<h1>Surface audit &middot; '+escape(data["site"])+'</h1>',
+             '<p>Descriptive only &middot; first pair B &minus; A &middot; kcal/mol &middot; '+escape(detail["stop"])+'</p>',
              '<p>Integration intervals on saved meshes. Expand a depth to inspect both rules.</p>']
     bound = max([abs(t) for step in detail["trace"] for pair in (step["intervals"] or {}).values()
                  for t in pair]+[1e-12])

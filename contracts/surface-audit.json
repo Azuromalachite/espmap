@@ -1,0 +1,26 @@
+{
+  "target": "0.4.0",
+  "stage": "draft",
+  "schema": "espmap.surface-audit/1",
+  "inputs": [
+    "espmap.record/1+",
+    "mesh.npz+"
+  ],
+  "units": "kcal/mol",
+  "decision": "descriptive_only",
+  "claims_allowed": false,
+  "required_keys": [
+    "benchmark_requested",
+    "cap",
+    "claims_allowed",
+    "decision",
+    "first_pair",
+    "frames",
+    "reference",
+    "schema",
+    "site",
+    "tolerance",
+    "units",
+    "wasserstein"
+  ]
+}

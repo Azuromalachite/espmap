@@ -1,0 +1,22 @@
+{
+  "target": "0.4.0",
+  "stage": "draft",
+  "schema": "espmap.symmetry/1",
+  "units": "kcal/mol",
+  "decision": "descriptive_only",
+  "claims_allowed": false,
+  "required_keys": [
+    "claims_allowed",
+    "decision",
+    "grid_proxy",
+    "orbits",
+    "schema",
+    "sha256",
+    "spacings_bohr",
+    "tolerance",
+    "units"
+  ],
+  "optional_keys": [
+    "synthetic"
+  ]
+}

@@ -3,7 +3,6 @@ import argparse
 from collections import defaultdict
 from io import BytesIO, StringIO
 from itertools import combinations
-import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -84,7 +83,7 @@ def generate(pins, directory):
 def refine(mesh, ids, target=.003, cap=3):
     """Offline diagnostic. Stop on integration bound, never on reference agreement."""
     _, p, f, xyz, v, radii, _, _ = mesh
-    require(0 < target < float("inf") and type(cap) is int and 0 <= cap <= 4, "bad controls")
+    require(type(target) in (int, float) and 0 < target < float("inf") and type(cap) is int and 0 <= cap <= 4, "bad controls")
     # Enclose the same mean after a constant potential shift. Use the
     # parent triangle maximum to bound every unresolved child's residual.
     face_extrema = v[f]
@@ -126,10 +125,11 @@ def ranks(values):
 
 
 def summary(rows):
-    molecules, meshes = defaultdict(list), defaultdict(list)
-    for (name, _, _), value in rows.items():
+    molecules, meshes, rules = defaultdict(list), defaultdict(list), defaultdict(list)
+    for (name, rule, _), value in rows.items():
         molecules["C18" if name in (EXT, FOLD) else name].append(value)
         meshes[name].append(value)
+        rules[rule].append(value)
     per = {name: scores(group) for name, group in molecules.items()}
     macro = np.sqrt(np.mean(np.square([s["rmse"] for s in per.values()]), axis=0))
     contrasts = {}
@@ -140,6 +140,7 @@ def summary(rows):
                                sign_disagreements=[k for k, v in diff.items()
                                                    if any(np.sign(v[:2]) != np.sign(v[2]))])
     return dict(pooled=scores(list(rows.values())), by_molecule=per, macro_rmse=macro.tolist(),
+                by_rule={k: scores(v) for k, v in rules.items()},
                 by_mesh={k: scores(v) for k, v in meshes.items()}, contrasts=contrasts,
                 without_acetyl=scores([v for (_, _, site), v in rows.items() if site != "acetyl"]),
                 without_C18=scores([v for (name, _, _), v in rows.items() if name not in (EXT, FOLD)]))

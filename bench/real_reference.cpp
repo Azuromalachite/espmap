@@ -1,6 +1,7 @@
 // Independent fixed-mesh reference. Native binary input from real_mesh.py only.
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -63,15 +64,20 @@ int main(int argc, char **argv) {
         atoms < 1 || atoms > capacity || faces < 1 || depth < 0 || depth > 8) return 2;
     if (!in.read(reinterpret_cast<char*>(centers), atoms*sizeof(Point)) ||
         !in.read(reinterpret_cast<char*>(radii), atoms*sizeof(double))) return 2;
+    auto finite_point = [](const Point& p) {
+        return std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z) && std::isfinite(p.value);
+    };
     for (int i=0; i<atoms; ++i) {
-        if (!(radii[i] > 0)) return 2;
+        if (!finite_point(centers[i]) || !std::isfinite(radii[i]) || !(radii[i] > 0)) return 2;
         ids[i] = i;
     }
     for (int i=0; i<faces; ++i) {
         Point t[3];
         double area;
         if (!in.read(reinterpret_cast<char*>(t), sizeof t) ||
-            !in.read(reinterpret_cast<char*>(&area), sizeof area)) return 2;
+            !in.read(reinterpret_cast<char*>(&area), sizeof area) ||
+            !finite_point(t[0]) || !finite_point(t[1]) || !finite_point(t[2]) ||
+            !std::isfinite(area) || !(area >= 0)) return 2;
         visit(t[0],t[1],t[2],area,depth,ids,atoms);
     }
     if (in.peek() != EOF) return 2;

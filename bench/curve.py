@@ -179,7 +179,7 @@ def audit(mesh, ids, depth=8, scaled=True):
             for key in np.unique(keys):
                 i, j = divmod(int(key), len(w))
                 transfers[i, j] += (1 if inside[j] else -1)*parts(flip & (truth == i) & (affine == j))
-        if len(atoms) == 2 and w[atoms[0]] != w[atoms[1]]:
+        if len(atoms) == 2 and abs(w[atoms[0]]-w[atoms[1]]) > 1e-10:
             pair = atoms[np.argsort(~inside[atoms])]
             exact = circular_pair(t[face], x[pair], w[pair])
             circle.append(np.abs(exact-mass[2]))
@@ -201,7 +201,7 @@ def evaluate(rows, budget):
     groups = sorted({r["identity"] for r in rows})
     require(len(groups) >= 2, "need separate identities")
     errors = defaultdict(list)
-    losses = []
+    losses_by_method = {m: [] for m in METHODS}
     counts = []
     for row in rows:
         values = {z["method"]: z for z in row["results"] if z["fraction"] == budget}
@@ -215,17 +215,25 @@ def evaluate(rows, budget):
         for method in METHODS:
             err = abs(values[method]["mean"]-row["reference"]) if values else baseline
             errors[method].append(err)
-            if method == "curve" and err > baseline+1e-12:
-                losses.append(dict(mesh=row["mesh"], site=row["site"], increase=err-baseline,
-                                   above_drift=bool(err-baseline > 2*row["drift"])))
+            if err > baseline+1e-12:
+                losses_by_method[method].append(dict(mesh=row["mesh"], site=row["site"],
+                                                     increase=err-baseline,
+                                                     above_drift=bool(err-baseline > 2*row["drift"])))
     labels = np.array([r["identity"] for r in rows])
     mse = {m: {g: np.mean(np.square(e)[labels == g]) for g in groups} for m, e in errors.items()}
     folds = {}
     for g in groups:
         train = {m: np.mean([mse[m][h] for h in groups if h != g]) for m in METHODS}
         winner = min(train, key=train.get)
-        folds[g] = dict(chosen=winner, test_rmse={m: np.sqrt(v[g]) for m, v in mse.items()})
-    return dict(budget=budget, faces=sum(counts), losses=losses, held_out=folds,
+        base_rmse = np.sqrt(mse["preview"][g])
+        test_rmse = {m: np.sqrt(v[g]) for m, v in mse.items()}
+        folds[g] = dict(chosen=winner, test_rmse=test_rmse,
+                        relative_rmse={m: (None if base_rmse == 0 else test_rmse[m]/base_rmse)
+                                       for m in test_rmse})
+    return dict(budget=budget, faces=sum(counts),
+                budget_model=dict(metric="simulated_parent_faces_with_overlap",
+                                  ranking_overhead_excluded=True),
+                losses=losses_by_method["curve"], losses_by_method=losses_by_method, held_out=folds,
                 pooled={m: np.sqrt(np.mean(np.square(e))) for m, e in errors.items()},
                 balanced={m: np.sqrt(np.mean(list(v.values()))) for m, v in mse.items()},
                 held_out_balanced=np.sqrt(np.mean([mse[f["chosen"]][g] for g, f in folds.items()])))
@@ -254,8 +262,11 @@ def run():
             check["max_abs_area_moment"][0] < 2e-6 and check["max_abs_area_moment"][1] < 2e-5,
             "C17-H control drift")
     return dict(schema="espmap.curve/1", reference_sha256=digest(raw), units="kcal/mol",
-                default_change="HOLD", claims_allowed=False, rows=rows, budgets=reports,
-                extended_C17_H=check, regressions_pending=sum(len(r["losses"]) for r in reports))
+                default_change="HOLD", claims_allowed=False,
+                budget_model=dict(metric="simulated_parent_faces_with_overlap",
+                                  ranking_overhead_excluded=True),
+                rows=rows, budgets=reports, extended_C17_H=check,
+                regressions_pending=sum(len(r["losses"]) for r in reports))
 
 
 if __name__ == "__main__":

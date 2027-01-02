@@ -28,6 +28,10 @@ def test_saved_pair():
     d["site"] = "<script>alert(1)</script>"
     html = s.dashboard(d)
     assert "<script>" not in html and "&lt;script&gt;" in html and "Depth 1" in html
+    assert html.isascii()
+    import json
+    spec = json.loads((ROOT.parents[1]/"contracts"/"surface-audit.json").read_text(encoding="utf-8"))
+    assert d["schema"] == spec["schema"] and set(spec["required_keys"]) <= set(d)
 
 
 def test_distribution_controls():
@@ -56,6 +60,8 @@ def test_refusals():
             s.audit(RAW, MESH, "head O", **opts)
     with pytest.raises(ValueError, match="mesh"):
         s.audit(RAW, MESH[::-1], "head O")
+    with pytest.raises(ValueError, match="missing mesh"):
+        s.audit(RAW, [None, MESH[1]], "head O")
     with pytest.raises(ValueError, match="duplicate"):
         s.audit(RAW+RAW[:1], MESH+MESH[:1], "head O")
     with pytest.raises(SystemExit):

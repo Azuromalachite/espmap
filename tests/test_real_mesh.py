@@ -19,6 +19,8 @@ def test_six_mesh_panel():
         assert panel["without_C18"]["wins"] == panel["without_C18"]["count"] == 30
         assert panel["without_acetyl"]["wins"] == 109
         assert len(panel["by_molecule"]) == 5
+        assert set(panel["by_rule"]) == set(real.RULES)
+        assert all(panel["by_rule"][r]["count"] == 57 for r in real.RULES)
         assert all(m["rmse"][1] < m["rmse"][0] for m in panel["by_mesh"].values())
         assert panel["macro_rmse"][1] < panel["macro_rmse"][0]
         for case in panel["contrasts"].values():
@@ -28,6 +30,9 @@ def test_six_mesh_panel():
     assert result["by_depth"]["8"]["pooled"]["rmse"] == pytest.approx([.02316737, .00124548], abs=1e-7)
     miss, = result["exceptions"]
     assert (miss["mesh"], miss["rule"], miss["site"]) == (real.EXT, "radius_scaled", "C17-H")
+    import json
+    spec = json.loads((real.HERE.parent/"contracts"/"real-mesh.json").read_text(encoding="utf-8"))
+    assert result["schema"] == spec["schema"] and set(spec["required_keys"]) <= set(result)
 
 
 def test_c17_curve():
@@ -51,6 +56,8 @@ def test_c17_curve():
     assert before["mean"]+150 == pytest.approx(after["mean"])
     assert before["centered_bound"] == pytest.approx(after["centered_bound"])
     assert before["centered_bound"] < before["original_bound"]
+    with pytest.raises(ValueError, match="bad controls"):
+        real.refine(enolate, ids, target=True, cap=0)
 
 
 def test_rank_ties_and_drift():
@@ -71,3 +78,7 @@ def test_reference_triangle(tmp_path):
     tri = np.array([[[0., 0., 0., 0.], [2., 0., 0., 2.], [0., 2., 0., 0.]]])
     parts = real.reference(exe, 1, xyz, np.ones(2), tri, np.array([2.]))
     assert np.allclose(parts, [[1.5, 2/3], [.5, 2/3]])
+    with pytest.raises(subprocess.CalledProcessError):
+        real.reference(exe, 1, xyz, np.array([1., float("inf")]), tri, np.array([2.]))
+    with pytest.raises(subprocess.CalledProcessError):
+        real.reference(exe, 1, xyz, np.ones(2), tri, np.array([-1.]))

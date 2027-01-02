@@ -40,6 +40,29 @@ def _events(values, areas):
                                face_negative_fraction=float(w@(means < 0))), means, w
 
 
+def _unit_roots(A, B, C):
+    """Real roots of A u^2 + B u + C = 0 strictly inside (0, 1), safe for tiny/subnormal A."""
+    scale = max(abs(B), abs(C))
+    if A == 0 or (scale > 0 and abs(A) <= 1e-15*scale):
+        if B == 0:
+            return ()
+        u = -C/B
+        return (u,) if 0 < u < 1 else ()
+    disc = B*B-4*A*C
+    if disc < 0:
+        return ()
+    root_d = np.sqrt(disc)
+    if B == 0:
+        ratio = -C/A
+        u = np.sqrt(ratio) if ratio > 0 else np.longdouble(-1)
+        return (u,) if 0 < u < 1 else ()
+    q = -np.longdouble(.5)*(B+(root_d if B > 0 else -root_d))
+    cand = [q/A]
+    if q != 0:
+        cand.append(C/q)
+    return tuple(sorted(u for u in cand if 0 < u < 1))
+
+
 def _absolute_integral(a, b, c, h):
     """Integral of |a + b t + c t²| on [0,h], splitting at all interior roots."""
     end = a+h*(b+h*c)
@@ -48,8 +71,8 @@ def _absolute_integral(a, b, c, h):
     # A quadratic with same-sign endpoints can cross twice.
     inside = (b*(b+2*h*c) < 0) & (b*b > 4*a*c)
     for i in np.flatnonzero((a*end < 0) | inside):
-        roots = np.roots([float(c[i]*h[i]**2), float(b[i]*h[i]), float(a[i])])
-        t = np.array([0., *sorted(r.real for r in roots if r.imag == 0 and 0 < r.real < 1), 1.])*h[i]
+        roots = _unit_roots(c[i]*h[i]*h[i], b[i]*h[i], a[i])
+        t = np.array([np.longdouble(0), *roots, np.longdouble(1)], dtype=np.longdouble)*h[i]
         primitive = t*(a[i]+t*(b[i]/2+t*c[i]/3))
         total += np.abs(np.diff(primitive)).sum()-abs(signed[i])
     return float(total), float(signed.sum())
@@ -145,7 +168,7 @@ def _scenario(name, pair):
 
 
 def stress(rows, tolerance, material):
-    require(all(math.isfinite(x) and x > 0 for x in (tolerance, material)), "invalid thresholds")
+    require(all(type(x) in (int, float) and math.isfinite(x) and x > 0 for x in (tolerance, material)), "invalid thresholds")
     labels = ["UNDERIDENTIFIED", "INSUFFICIENT_EVIDENCE"]
     if any(r["interval"] is None for r in rows):
         return dict(labels=labels, envelope=None, adversary=None, dependence=None)
@@ -165,7 +188,8 @@ def stress(rows, tolerance, material):
     radius = margin/2
     witness = [radius, -radius] if edge > 0 else [-radius, radius]
     return dict(labels=labels, envelope=[lo, hi], minimum_spread=max(0., spread),
-                adversary=dict(per_side_to_touch_zero=radius, closest_edge=edge, offsets_at_edge=witness),
+                adversary=dict(per_side_to_touch_zero=radius, closest_edge=edge,
+                               offsets_at_edge=witness, hull_straddles_zero=bool(lo <= 0 <= hi)),
                 dependence=dependence([r["means"] for r in rows]))
 
 

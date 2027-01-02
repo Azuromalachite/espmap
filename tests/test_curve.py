@@ -65,7 +65,11 @@ def test_holdout_no_leakage_or_unmatched_cost():
     rows = [row("C18", [1, 2, 3]), row("C18", [1, 2, 3]), row("other", [2, 1, 3])]
     for y in (1., 100.):
         rows[0]["reference"] = y
-        assert c.evaluate(rows, .15)["held_out"]["C18"]["chosen"] == "shell"
+        ev = c.evaluate(rows, .15)
+        assert ev["held_out"]["C18"]["chosen"] == "shell"
+        assert set(ev["losses_by_method"]) == set(c.METHODS)
+        assert ev["budget_model"]["ranking_overhead_excluded"] is True
+        assert set(ev["held_out"]["C18"]["relative_rmse"]) == {"preview", *c.METHODS}
     rows[1]["results"][0]["faces"] = 2
     with pytest.raises(ValueError, match="unmatched"):
         c.evaluate(rows, .15)
@@ -83,3 +87,9 @@ def test_pinned_c17():
     ref = data["means"][c.EXT][c.RULES[1]]["C17-H"][-1]
     assert n == 155 and rows[0]["faces"] == 24
     assert abs(rows[0]["mean"]-ref) < .00025 < abs(y-ref)
+    import json
+    contracts_dir = c.PIN.parent.parent/"contracts"
+    for name in ("partition-scan", "surface-audit", "uq", "symmetry", "fractional", "fractional-controls", "real-mesh", "curve"):
+        spec = json.loads((contracts_dir/f"{name}.json").read_text(encoding="utf-8"))
+        assert spec["target"] == "0.4.0" and spec["stage"] == "draft" and spec["claims_allowed"] is False
+        assert spec["schema"].startswith("espmap.") and "schema" in spec["required_keys"]

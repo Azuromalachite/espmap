@@ -22,6 +22,10 @@ def test_cdf_flat_ties_and_crossing():
     assert uq.continuous(mirror, zero)["frames"][0]["negative_fraction"] == pytest.approx(.75)
     a, b, c, h = map(np.array, [[.1875], [-1.], [1.], [1.]])
     assert uq._absolute_integral(a, b, c, h)[0] == pytest.approx(1/16)
+    # Subnormal quadratic coefficient must not crash or drop interior linear root.
+    for eps in (0., 1e-17, 1e-310):
+        sa, sb, sc, sh = map(np.array, [[-.2], [.5], [eps], [1.]])
+        assert uq._absolute_integral(sa, sb, sc, sh)[0] == pytest.approx(.13)
 
 
 def test_subdivision_invariance():
@@ -55,6 +59,9 @@ def test_adversary_and_partial_identification():
         assert w["closest_edge"]+b-a == pytest.approx(0)
         assert w["per_side_to_touch_zero"] == pytest.approx(.495)
         assert ("DIRECTION_STABLE" in d["labels"]) == (signs[0]*signs[1] > 0)
+        assert w["hull_straddles_zero"] == (signs[0]*signs[1] <= 0)
+    with pytest.raises(ValueError):
+        uq.stress([row(1)], True, .1)
     assert uq.stress([row(1), dict(interval=None)], .01, .1)["envelope"] is None
     for sign in [-1, 1]:
         d = uq.dependence([[1, sign], [-1, -sign]])
@@ -72,3 +79,6 @@ def test_pinned_uq():
     assert d["surface"]["continuous_W1"] == pytest.approx(2.033735918, abs=1e-7)
     assert d["H_angstrom"] == [1.09, 1.2]
     assert d["scenarios"][1]["interval"][0] < .100757 < d["scenarios"][1]["interval"][1]
+    import json
+    spec = json.loads((ROOT/"contracts"/"uq.json").read_text(encoding="utf-8"))
+    assert d["schema"] == spec["schema"] and set(spec["required_keys"]) <= set(d)
